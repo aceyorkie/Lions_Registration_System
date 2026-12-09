@@ -1,0 +1,73 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 280 280" width="280" height="280" role="img" aria-label="Placeholder Lions Club Payment QR Code">
+    <rect width="280" height="280" rx="20" fill="#ffffff"/>
+    <rect x="8" y="8" width="264" height="264" rx="14" fill="#ffffff" stroke="#e3e8f2" stroke-width="2"/>
+
+    <!-- Top-left finder -->
+    <rect x="26" y="26" width="60" height="60" rx="10" fill="#00338d"/>
+    <rect x="35" y="35" width="42" height="42" rx="6" fill="#ffffff"/>
+    <rect x="44" y="44" width="24" height="24" rx="4" fill="#00338d"/>
+
+    <!-- Top-right finder -->
+    <rect x="194" y="26" width="60" height="60" rx="10" fill="#00338d"/>
+    <rect x="203" y="35" width="42" height="42" rx="6" fill="#ffffff"/>
+    <rect x="212" y="44" width="24" height="24" rx="4" fill="#00338d"/>
+
+    <!-- Bottom-left finder -->
+    <rect x="26" y="194" width="60" height="60" rx="10" fill="#00338d"/>
+    <rect x="35" y="203" width="42" height="42" rx="6" fill="#ffffff"/>
+    <rect x="44" y="212" width="24" height="24" rx="4" fill="#00338d"/>
+
+    <!-- Stylized QR data modules -->
+    <g fill="#0f1b3d">
+        <rect x="100" y="28" width="12" height="12" rx="3"/>
+        <rect x="120" y="28" width="12" height="12" rx="3"/>
+        <rect x="148" y="28" width="12" height="12" rx="3"/>
+        <rect x="168" y="28" width="12" height="12" rx="3"/>
+        <rect x="100" y="48" width="12" height="12" rx="3"/>
+        <rect x="134" y="48" width="26" height="12" rx="3"/>
+        <rect x="112" y="68" width="14" height="14" rx="3"/>
+        <rect x="140" y="68" width="12" height="14" rx="3"/>
+        <rect x="168" y="62" width="12" height="20" rx="3"/>
+
+        <rect x="28" y="102" width="12" height="12" rx="3"/>
+        <rect x="48" y="102" width="24" height="12" rx="3"/>
+        <rect x="82" y="102" width="12" height="24" rx="3"/>
+        <rect x="28" y="124" width="24" height="12" rx="3"/>
+        <rect x="62" y="124" width="12" height="12" rx="3"/>
+        <rect x="28" y="148" width="12" height="28" rx="3"/>
+        <rect x="48" y="148" width="14" height="14" rx="3"/>
+        <rect x="72" y="154" width="22" height="12" rx="3"/>
+        <rect x="48" y="170" width="28" height="12" rx="3"/>
+
+        <rect x="188" y="102" width="12" height="26" rx="3"/>
+        <rect x="208" y="102" width="24" height="12" rx="3"/>
+        <rect x="240" y="102" width="12" height="24" rx="3"/>
+        <rect x="208" y="124" width="14" height="14" rx="3"/>
+        <rect x="230" y="136" width="22" height="12" rx="3"/>
+        <rect x="188" y="146" width="26" height="12" rx="3"/>
+        <rect x="220" y="158" width="14" height="20" rx="3"/>
+        <rect x="240" y="158" width="12" height="28" rx="3"/>
+
+        <rect x="100" y="196" width="14" height="14" rx="3"/>
+        <rect x="122" y="196" width="24" height="12" rx="3"/>
+        <rect x="156" y="196" width="12" height="26" rx="3"/>
+        <rect x="178" y="196" width="26" height="12" rx="3"/>
+        <rect x="214" y="196" width="14" height="14" rx="3"/>
+        <rect x="238" y="196" width="14" height="14" rx="3"/>
+        <rect x="100" y="218" width="26" height="12" rx="3"/>
+        <rect x="134" y="218" width="14" height="14" rx="3"/>
+        <rect x="178" y="218" width="12" height="28" rx="3"/>
+        <rect x="198" y="218" width="28" height="12" rx="3"/>
+        <rect x="238" y="220" width="14" height="30" rx="3"/>
+        <rect x="100" y="238" width="14" height="14" rx="3"/>
+        <rect x="122" y="238" width="28" height="14" rx="3"/>
+        <rect x="158" y="238" width="12" height="14" rx="3"/>
+        <rect x="200" y="238" width="26" height="14" rx="3"/>
+    </g>
+
+    <!-- Center Lions-branded placeholder badge -->
+    <rect x="104" y="104" width="72" height="72" rx="16" fill="#ffffff" stroke="#e3e8f2" stroke-width="2"/>
+    <circle cx="140" cy="140" r="26" fill="#00338d"/>
+    <circle cx="140" cy="140" r="22" fill="none" stroke="#ffc72c" stroke-width="2.5"/>
+    <text x="140" y="148" text-anchor="middle" font-family="Plus Jakarta Sans, system-ui, sans-serif" font-size="24" font-weight="800" fill="#ffc72c">L</text>
+</svg>
