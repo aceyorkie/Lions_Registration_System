@@ -1,19 +1,10 @@
 <x-portal.layout title="Club Management" subtitle="Manage Lions Clubs, status, and participating members" page="clubs" :admin-only="false">
     <div class="p-stack">
-
-        {{-- Mini KPI Strip --}}
-        <section class="p-grid p-grid--3" aria-label="Club Statistics">
-            <x-portal.kpi-card label="Total Clubs" icon="building" tone="blue" key="clubs_total" />
-            <x-portal.kpi-card label="Active Clubs" icon="check-circle" tone="green" key="clubs_active" />
-            <x-portal.kpi-card label="Inactive Clubs" icon="clock" tone="yellow" key="clubs_inactive" />
-        </section>
-
         {{-- Clubs Table Card --}}
         <article class="p-card p-card--flush">
             <div class="p-card__head">
                 <div>
                     <h2 class="p-card__title">Lions Club Directory</h2>
-                    <p class="p-card__sub">View, add, edit, activate/deactivate, or remove club records</p>
                 </div>
                 <button type="button" class="p-btn p-btn--primary" id="btn-add-club">
                     <x-icon name="plus" :size="17" />

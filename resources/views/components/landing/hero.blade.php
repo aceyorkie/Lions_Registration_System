@@ -5,8 +5,11 @@
 @endphp
 
 <section class="hero" id="top" aria-labelledby="hero-title">
-    <div class="hero__glow" aria-hidden="true"></div>
+<div class="hero__glow" aria-hidden="true"></div>
     <div class="hero__grid" aria-hidden="true"></div>
+    <div class="hero__watermark" aria-hidden="true">
+        <img src="{{ asset('images/lions-logo.png') }}" alt="">
+    </div>
 
     <div class="container hero__inner">
         <span class="pill pill--soft hero__badge">

@@ -55,6 +55,86 @@
         });
     }
 
+    /* ---------- Scroll Progress Bar & Smooth Scroll-Reveal Animations ---------- */
+    const prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (!prefersReducedMotion) {
+        // 1. Subtle top scroll-progress bar
+        const progressBar = document.createElement('div');
+        progressBar.className = 'scroll-progress';
+        progressBar.setAttribute('aria-hidden', 'true');
+        document.body.prepend(progressBar);
+
+        const updateProgress = () => {
+            const maxScroll = document.documentElement.scrollHeight - window.innerHeight;
+            const ratio = maxScroll > 0 ? Math.min(1, Math.max(0, window.scrollY / maxScroll)) : 0;
+            progressBar.style.transform = `scaleX(${ratio.toFixed(4)})`;
+        };
+        updateProgress();
+        window.addEventListener('scroll', updateProgress, { passive: true });
+        window.addEventListener('resize', updateProgress, { passive: true });
+
+        // 2. Staggered scroll-reveal on landing sections & cards
+        if ('IntersectionObserver' in window) {
+            document.documentElement.classList.add('has-scroll-anim');
+
+            const markReveal = (selector, direction = 'up', staggerMs = 0) => {
+                document.querySelectorAll(selector).forEach((el, idx) => {
+                    if (el.hasAttribute('data-scroll-reveal')) return;
+                    el.setAttribute('data-scroll-reveal', direction);
+                    if (staggerMs > 0) {
+                        el.style.setProperty('--reveal-delay', `${Math.min(idx, 6) * staggerMs}ms`);
+                    }
+                });
+            };
+
+            markReveal('.section-head', 'up', 0);
+            markReveal('.about__copy', 'left', 0);
+            markReveal('.about__visual', 'right', 80);
+            markReveal('.about__list li', 'up', 75);
+            markReveal('.highlight-card', 'up', 90);
+            markReveal('.activity-card', 'up', 85);
+            markReveal('.register__intro, .reg-card', 'up', 90);
+            markReveal('.footer__grid > *', 'up', 70);
+
+            const revealObserver = new IntersectionObserver((entries, obs) => {
+                entries.forEach((entry) => {
+                    if (!entry.isIntersecting) return;
+                    entry.target.classList.add('is-revealed');
+                    obs.unobserve(entry.target);
+                });
+            }, {
+                threshold: 0.12,
+                rootMargin: '0px 0px -48px 0px',
+            });
+
+            document.querySelectorAll('[data-scroll-reveal]').forEach((el) => {
+                revealObserver.observe(el);
+            });
+        }
+
+        // 3. Subtle hero floating-card parallax while scrolling through hero
+        const heroSection = document.querySelector('.hero');
+        const floatCards = [...document.querySelectorAll('.hero .float-card')];
+        if (heroSection && floatCards.length) {
+            let ticking = false;
+            const applyParallax = () => {
+                ticking = false;
+                const scrollY = window.scrollY;
+                if (scrollY > heroSection.offsetHeight + 120) return;
+                floatCards.forEach((card, idx) => {
+                    const speed = idx % 2 === 0 ? -0.06 : 0.05;
+                    card.style.translate = `0 ${(scrollY * speed).toFixed(1)}px`;
+                });
+            };
+            window.addEventListener('scroll', () => {
+                if (!ticking) {
+                    ticking = true;
+                    window.requestAnimationFrame(applyParallax);
+                }
+            }, { passive: true });
+        }
+    }
+
     /* ---------- Dialogs (native <dialog>) ---------- */
     const openDialog = (dialog) => {
         if (!dialog) {

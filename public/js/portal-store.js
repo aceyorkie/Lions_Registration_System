@@ -29,10 +29,30 @@
 
     const seedData = () => ({
         activities: [
-            { id: 'ACT-001', slug: 'activity-a', name: 'Activity A', icon: 'hand-heart', description: 'Placeholder description for Activity A. Details will be provided soon.', availability: 'Open', status: 'Active' },
-            { id: 'ACT-002', slug: 'activity-b', name: 'Activity B', icon: 'leaf', description: 'Placeholder description for Activity B. Details will be provided soon.', availability: 'Open', status: 'Active' },
-            { id: 'ACT-003', slug: 'activity-c', name: 'Activity C', icon: 'eye', description: 'Placeholder description for Activity C. Details will be provided soon.', availability: 'Limited Slots', status: 'Active' },
-            { id: 'ACT-004', slug: 'activity-d', name: 'Activity D', icon: 'trophy', description: 'Placeholder description for Activity D. Details will be provided soon.', availability: 'Open', status: 'Active' },
+            {
+                id: 'ACT-001', slug: 'medical-mission', name: 'Medical Mission', icon: 'hand-heart',
+                venue: 'Venue A – Main Hall', schedule: '2026-12-12 · 08:00 AM – 12:00 PM',
+                description: 'Community medical consultations, vision screening, and health outreach.',
+                availability: 'Open', status: 'Active', checkinStatus: 'Active', requireApprovedPayment: true,
+            },
+            {
+                id: 'ACT-002', slug: 'fun-run', name: 'Fun Run', icon: 'leaf',
+                venue: 'Venue B – Civic Track & Oval', schedule: '2026-12-12 · 06:00 AM – 09:30 AM',
+                description: 'Charity fun run promoting community wellness and Lions Club fellowship.',
+                availability: 'Open', status: 'Active', checkinStatus: 'Active', requireApprovedPayment: true,
+            },
+            {
+                id: 'ACT-003', slug: 'feeding-program', name: 'Feeding Program', icon: 'eye',
+                venue: 'Venue C – Community Pavilion', schedule: '2026-12-12 · 11:30 AM – 02:30 PM',
+                description: 'Nutritious meal distribution and family support outreach.',
+                availability: 'Limited Slots', status: 'Active', checkinStatus: 'Upcoming', requireApprovedPayment: true,
+            },
+            {
+                id: 'ACT-004', slug: 'seminar', name: 'Seminar', icon: 'trophy',
+                venue: 'Venue D – Conference Auditorium', schedule: '2026-12-11 · 01:00 PM – 04:30 PM',
+                description: 'Leadership workshop and Lions Club community service forum.',
+                availability: 'Open', status: 'Active', checkinStatus: 'Completed', requireApprovedPayment: true,
+            },
         ],
         clubs: [
             { id: 'CLB-001', slug: 'club-a', name: 'Club A', description: 'Placeholder overview for Club A chapter.', council: 'District Council A', createdAt: '2026-10-12', status: 'Active' },
@@ -44,7 +64,7 @@
         participants: [
             {
                 id: 'LC-2026-001', fullName: 'Juan Dela Cruz', email: 'juan.delacruz@example.com',
-                address: '142 Rizal Avenue, Sample City', activityId: 'ACT-001', clubId: 'CLB-001',
+                address: '142 Rizal Avenue, Sample City', activityId: 'ACT-001', registeredActivityIds: ['ACT-001', 'ACT-002'], clubId: 'CLB-001',
                 paymentStatus: 'Approved', attendanceStatus: 'Not Checked In', registeredAt: '2026-11-28',
                 payment: { amount: 1500, method: 'Bank Transfer', reference: 'BT-8824109', submittedAt: '2026-11-28 09:42', receiptFile: 'receipt-lc-001.png' },
                 qr: { token: 'LCQR-4A9F-82B1-C7D3', status: 'Sent', generatedAt: '2026-11-28 10:15' },
@@ -52,7 +72,7 @@
             },
             {
                 id: 'LC-2026-002', fullName: 'Maria Clara Mendoza', email: 'maria.mendoza@example.com',
-                address: '88 Bonifacio St, North District', activityId: 'ACT-002', clubId: 'CLB-002',
+                address: '88 Bonifacio St, North District', activityId: 'ACT-002', registeredActivityIds: ['ACT-002', 'ACT-003'], clubId: 'CLB-002',
                 paymentStatus: 'Approved', attendanceStatus: 'Attended', registeredAt: '2026-11-29',
                 payment: { amount: 1500, method: 'GCash / E-Wallet', reference: 'EW-9930124', submittedAt: '2026-11-29 14:15', receiptFile: 'receipt-lc-002.png' },
                 qr: { token: 'LCQR-7E2C-51D9-A4F8', status: 'Sent', generatedAt: '2026-11-29 14:40' },
@@ -68,7 +88,7 @@
             },
             {
                 id: 'LC-2026-004', fullName: 'Clarissa Villanueva', email: 'clarissa.v@example.com',
-                address: '509 Luna Road, Westside', activityId: 'ACT-003', clubId: 'CLB-003',
+                address: '509 Luna Road, Westside', activityId: 'ACT-003', registeredActivityIds: ['ACT-003', 'ACT-004'], clubId: 'CLB-003',
                 paymentStatus: 'Approved', attendanceStatus: 'Checked In', registeredAt: '2026-12-01',
                 payment: { amount: 1500, method: 'Over-the-Counter', reference: 'OTC-441092', submittedAt: '2026-12-01 11:05', receiptFile: 'receipt-lc-004.png' },
                 qr: { token: 'LCQR-9B3E-60A2-F1C5', status: 'Sent', generatedAt: '2026-12-01 11:30' },
@@ -84,7 +104,7 @@
             },
             {
                 id: 'LC-2026-006', fullName: 'Patricia Lim', email: 'patricia.lim@example.com',
-                address: '19 Emerald Drive, Harbor View', activityId: 'ACT-002', clubId: 'CLB-002',
+                address: '19 Emerald Drive, Harbor View', activityId: 'ACT-002', registeredActivityIds: ['ACT-001', 'ACT-002', 'ACT-004'], clubId: 'CLB-002',
                 paymentStatus: 'Approved', attendanceStatus: 'Not Checked In', registeredAt: '2026-12-02',
                 payment: { amount: 1500, method: 'Bank Transfer', reference: 'BT-8865102', submittedAt: '2026-12-02 08:50', receiptFile: 'receipt-lc-006.png' },
                 qr: { token: 'LCQR-2D8A-19F4-E6B7', status: 'Sent', generatedAt: '2026-12-02 09:15' },
@@ -100,7 +120,7 @@
             },
             {
                 id: 'LC-2026-008', fullName: 'Sofia Mercado', email: 'sofia.mercado@example.com',
-                address: '62 Acacia Lane, Greenfield', activityId: 'ACT-001', clubId: 'CLB-003',
+                address: '62 Acacia Lane, Greenfield', activityId: 'ACT-001', registeredActivityIds: ['ACT-001', 'ACT-003'], clubId: 'CLB-003',
                 paymentStatus: 'Approved', attendanceStatus: 'Attended', registeredAt: '2026-12-04',
                 payment: { amount: 1500, method: 'GCash / E-Wallet', reference: 'EW-9972210', submittedAt: '2026-12-04 15:02', receiptFile: 'receipt-lc-008.png' },
                 qr: { token: 'LCQR-6C1F-38E7-B9A2', status: 'Sent', generatedAt: '2026-12-04 15:25' },
@@ -116,7 +136,7 @@
             },
             {
                 id: 'LC-2026-010', fullName: 'Isabella Soriano', email: 'isabella.s@example.com',
-                address: '410 Pearl Street, Civic Center', activityId: 'ACT-002', clubId: 'CLB-004',
+                address: '410 Pearl Street, Civic Center', activityId: 'ACT-002', registeredActivityIds: ['ACT-002', 'ACT-004'], clubId: 'CLB-004',
                 paymentStatus: 'Approved', attendanceStatus: 'Not Checked In', registeredAt: '2026-12-05',
                 payment: { amount: 1500, method: 'Over-the-Counter', reference: 'OTC-448912', submittedAt: '2026-12-05 17:30', receiptFile: 'receipt-lc-010.png' },
                 qr: { token: 'LCQR-5F4B-94C3-D2E1', status: 'Sent', generatedAt: '2026-12-05 18:05' },
@@ -257,10 +277,32 @@
                 { time: '2026-11-10 08:45', action: 'Council Range Allocated', target: 'District Council A (000001–005000)', quantity: 5000, by: 'Elena Santos (Admin)', scope: 'admin', notes: 'Initial allocation for District Council A' },
             ],
         },
+        attendanceRecords: [
+            {
+                id: 'CHK-2026-001', participantId: 'LC-2026-008', participantName: 'Sofia Mercado',
+                activityId: 'ACT-001', activityName: 'Medical Mission', venue: 'Venue A – Main Hall',
+                date: '2026-12-10', time: '08:19 AM', status: 'Checked In', staffName: 'Elena Santos (Admin)',
+            },
+            {
+                id: 'CHK-2026-002', participantId: 'LC-2026-002', participantName: 'Maria Clara Mendoza',
+                activityId: 'ACT-002', activityName: 'Fun Run', venue: 'Venue B – Civic Track & Oval',
+                date: '2026-12-10', time: '06:42 AM', status: 'Checked In', staffName: 'Elena Santos (Admin)',
+            },
+            {
+                id: 'CHK-2026-003', participantId: 'LC-2026-004', participantName: 'Clarissa Villanueva',
+                activityId: 'ACT-004', activityName: 'Seminar', venue: 'Venue D – Conference Auditorium',
+                date: '2026-12-09', time: '01:15 PM', status: 'Checked In', staffName: 'Elena Santos (Admin)',
+            },
+            {
+                id: 'CHK-2026-004', participantId: 'LC-2026-010', participantName: 'Isabella Soriano',
+                activityId: 'ACT-004', activityName: 'Seminar', venue: 'Venue D – Conference Auditorium',
+                date: '2026-12-09', time: '01:28 PM', status: 'Checked In', staffName: 'Elena Santos (Admin)',
+            },
+        ],
         scanLog: [
-            { time: '10:42 AM', regId: 'LC-2026-002', name: 'Maria Clara Mendoza', activity: 'Activity B', result: 'Verified', attendance: 'Attended' },
-            { time: '10:35 AM', regId: 'LC-2026-004', name: 'Clarissa Villanueva', activity: 'Activity C', result: 'Verified', attendance: 'Checked In' },
-            { time: '10:19 AM', regId: 'LC-2026-008', name: 'Sofia Mercado', activity: 'Activity A', result: 'Already Scanned', attendance: 'Attended' },
+            { time: '10:42 AM', regId: 'LC-2026-002', name: 'Maria Clara Mendoza', activity: 'Fun Run', result: 'Verified', attendance: 'Checked In' },
+            { time: '10:35 AM', regId: 'LC-2026-004', name: 'Clarissa Villanueva', activity: 'Seminar', result: 'Verified', attendance: 'Checked In' },
+            { time: '10:19 AM', regId: 'LC-2026-008', name: 'Sofia Mercado', activity: 'Medical Mission', result: 'Already Checked In', attendance: 'Checked In' },
         ],
         activityFeed: [
             { text: '<strong>Lorenzo Castillo</strong> submitted registration for Activity A', time: '18 mins ago', tone: 'blue' },
@@ -296,7 +338,26 @@
         return token;
     };
 
-    /** Backfill qr and emailConfirmation fields on older stored mock participant records. */
+    /** Backfill venue, schedule, checkinStatus, and default check-in names on older stored activities. */
+    const normalizeActivities = (list, defaults) => {
+        const defaultById = Object.fromEntries(defaults.map((a) => [a.id, a]));
+        const legacyNames = new Set(['Activity A', 'Activity B', 'Activity C', 'Activity D']);
+        return list.map((a) => {
+            const fallback = defaultById[a.id];
+            const shouldUpgradeName = fallback && !a.venue && legacyNames.has(a.name);
+            return {
+                ...a,
+                name: shouldUpgradeName ? fallback.name : a.name,
+                description: shouldUpgradeName ? fallback.description : a.description,
+                venue: a.venue || fallback?.venue || 'Venue TBA',
+                schedule: a.schedule || fallback?.schedule || 'Schedule TBA',
+                checkinStatus: a.checkinStatus || fallback?.checkinStatus || 'Active',
+                requireApprovedPayment: typeof a.requireApprovedPayment === 'boolean' ? a.requireApprovedPayment : true,
+            };
+        });
+    };
+
+    /** Backfill qr, emailConfirmation, and registeredActivityIds on older stored mock participant records. */
     const normalizeParticipants = (list, defaults) => {
         const defaultById = Object.fromEntries(defaults.map((p) => [p.id, p]));
         return list.map((p) => {
@@ -310,7 +371,10 @@
                 sentAt: null,
                 note: null,
             });
-            return { ...p, qr, emailConfirmation };
+            const registeredActivityIds = Array.isArray(p.registeredActivityIds) && p.registeredActivityIds.length
+                ? [...new Set([p.activityId, ...p.registeredActivityIds].filter(Boolean))]
+                : (fallback?.registeredActivityIds ? [...fallback.registeredActivityIds] : [p.activityId].filter(Boolean));
+            return { ...p, qr, emailConfirmation, registeredActivityIds };
         });
     };
 
@@ -327,6 +391,9 @@
                 return seedData();
             }
             const defaults = seedData();
+            const activities = Array.isArray(parsed.activities)
+                ? normalizeActivities(parsed.activities, defaults.activities)
+                : defaults.activities;
             const participants = Array.isArray(parsed.participants)
                 ? normalizeParticipants(parsed.participants, defaults.participants)
                 : defaults.participants;
@@ -338,8 +405,10 @@
             return {
                 ...defaults,
                 ...parsed,
+                activities,
                 participants,
                 tickets,
+                attendanceRecords: Array.isArray(parsed.attendanceRecords) ? parsed.attendanceRecords : defaults.attendanceRecords,
                 notifications: Array.isArray(parsed.notifications) ? parsed.notifications : defaults.notifications,
                 activityFeed: Array.isArray(parsed.activityFeed) ? parsed.activityFeed : defaults.activityFeed,
                 scanLog: Array.isArray(parsed.scanLog) ? parsed.scanLog : defaults.scanLog,
@@ -436,12 +505,14 @@
             Released: 'green',
             'Fully Distributed': 'green',
             Open: 'green',
-            'Checked In': 'blue',
+            Completed: 'blue',
+            Upcoming: 'yellow',
+            'Checked In': 'green',
             Assigned: 'blue',
             Generated: 'blue',
             'Payment Submitted': 'blue',
             'Already Scanned': 'blue',
-            'Already Checked In': 'blue',
+            'Already Checked In': 'yellow',
             'Partially Distributed': 'blue',
             'Partially Released': 'blue',
             Council: 'blue',
@@ -450,6 +521,7 @@
             'Payment Pending': 'yellow',
             'Limited Slots': 'yellow',
             'Not Checked In': 'muted',
+            'Not Yet Checked In': 'muted',
             'Not Generated': 'muted',
             'Not Yet Released': 'muted',
             Inactive: 'muted',
@@ -459,6 +531,7 @@
             Cancelled: 'red',
             Failed: 'red',
             Closed: 'red',
+            'Not Registered': 'red',
             'Invalid QR Code': 'red',
             'Participant Not Found': 'red',
         };
@@ -548,6 +621,58 @@
         };
     };
 
+    /** Return unique array of activity IDs a participant is registered for. */
+    const getParticipantActivities = (participant) => {
+        if (!participant) return [];
+        const raw = Array.isArray(participant.registeredActivityIds) && participant.registeredActivityIds.length
+            ? [participant.activityId, ...participant.registeredActivityIds]
+            : [participant.activityId];
+        return [...new Set(raw.filter(Boolean))];
+    };
+
+    /** Find an existing activity-specific attendance record for (participantId, activityId). */
+    const getActivityAttendance = (data, participantId, activityId) => (
+        (data.attendanceRecords || []).find(
+            (r) => r.participantId === participantId && r.activityId === activityId,
+        ) || null
+    );
+
+    /** Compute per-activity and overall attendance stats (independent per activity & venue). */
+    const computeActivityCheckinStats = (data) => {
+        const activities = data.activities || [];
+        const participants = data.participants || [];
+        const records = data.attendanceRecords || [];
+
+        const perActivity = activities.map((act) => {
+            const expectedParticipants = participants.filter((p) => getParticipantActivities(p).includes(act.id));
+            const checkedInRecords = records.filter((r) => r.activityId === act.id);
+            const expected = expectedParticipants.length;
+            const checkedIn = checkedInRecords.length;
+            const remaining = Math.max(0, expected - checkedIn);
+            const rate = expected > 0 ? Math.min(100, Number(((checkedIn / expected) * 100).toFixed(1))) : 0;
+            return {
+                activity: act,
+                expected,
+                checkedIn,
+                remaining,
+                rate,
+            };
+        });
+
+        const totalActivities = activities.length;
+        const totalExpected = perActivity.reduce((s, item) => s + item.expected, 0);
+        const totalCheckedIn = perActivity.reduce((s, item) => s + item.checkedIn, 0);
+        const overallRate = totalExpected > 0 ? Math.min(100, Number(((totalCheckedIn / totalExpected) * 100).toFixed(1))) : 0;
+
+        return {
+            perActivity,
+            totalActivities,
+            totalExpected,
+            totalCheckedIn,
+            overallRate,
+        };
+    };
+
     window.LionsPortal = {
         DATA_KEY,
         SESSION_KEY,
@@ -570,6 +695,9 @@
         rangesOverlap,
         ticketVerificationCode,
         computeTicketStats,
+        getParticipantActivities,
+        getActivityAttendance,
+        computeActivityCheckinStats,
         generateUniqueQrToken,
     };
 })();

@@ -1,33 +1,33 @@
 <x-portal.layout title="Reports & Analytics" subtitle="Comprehensive event participation, payment collection, and ticket distribution reports" page="reports" :admin-only="true">
     <div class="p-stack">
         {{-- Report Filters Bar --}}
-        <section class="p-card" style="padding:18px 22px;" aria-label="Report Filters">
-            <div style="display:flex; align-items:flex-end; justify-content:space-between; gap:14px; flex-wrap:wrap;">
-                <div class="p-filters">
-                    <div class="p-field" style="gap:4px;">
+        <section class="p-card rep-filters-card" aria-label="Report Filters">
+            <div class="rep-filters-bar">
+                <div class="rep-filters-bar__fields">
+                    <div class="p-field" style="gap:5px;">
                         <label for="rep-date-from" class="p-help" style="font-weight:700;">From Date</label>
                         <input id="rep-date-from" type="date" class="p-input p-input--compact">
                     </div>
-                    <div class="p-field" style="gap:4px;">
+                    <div class="p-field" style="gap:5px;">
                         <label for="rep-date-to" class="p-help" style="font-weight:700;">To Date</label>
                         <input id="rep-date-to" type="date" class="p-input p-input--compact">
                     </div>
-                    <div class="p-field" style="gap:4px;">
+                    <div class="p-field" style="gap:5px;">
                         <label for="rep-activity" class="p-help" style="font-weight:700;">Activity</label>
                         <select id="rep-activity" class="p-select p-select--compact">
                             <option value="">All Activities</option>
                         </select>
                     </div>
-                    <div class="p-field" style="gap:4px;">
+                    <div class="p-field" style="gap:5px;">
                         <label for="rep-club" class="p-help" style="font-weight:700;">Club</label>
                         <select id="rep-club" class="p-select p-select--compact">
                             <option value="">All Clubs</option>
                         </select>
                     </div>
-                    <button type="button" class="p-btn p-btn--ghost p-btn--sm" id="rep-reset" style="align-self:flex-end;">Reset</button>
+                    <button type="button" class="p-btn p-btn--ghost p-btn--sm" id="rep-reset">Reset</button>
                 </div>
 
-                <div style="display:flex; gap:8px; flex-wrap:wrap;">
+                <div class="rep-filters-bar__actions">
                     <button type="button" class="p-btn p-btn--ghost p-btn--sm" id="btn-print-report">
                         <x-icon name="printer" :size="16" />
                         Print
@@ -40,35 +40,39 @@
             </div>
         </section>
 
-        {{-- Summary KPI Cards --}}
-        <section class="p-grid p-grid--5" aria-label="Report Summary">
-            <x-portal.kpi-card label="Total Participants" icon="users" tone="blue" key="rep_total" />
-            <x-portal.kpi-card label="Approved Payments" icon="check-circle" tone="green" key="rep_approved" />
-            <x-portal.kpi-card label="Pending Payments" icon="clock" tone="amber" key="rep_pending" />
+        {{-- Summary KPI Cards (Balanced 3 + 2 Bento Grid) --}}
+        <section class="rep-kpi-grid" aria-label="Report Summary">
+            <x-portal.kpi-card label="Total Participants" icon="users" tone="blue" key="rep_total" meta-key="rep_total_meta" />
+            <x-portal.kpi-card label="Approved Payments" icon="check-circle" tone="green" key="rep_approved" meta-key="rep_approved_meta" />
+            <x-portal.kpi-card label="Pending Payments" icon="clock" tone="amber" key="rep_pending" meta-key="rep_pending_meta" />
             <x-portal.kpi-card label="Collected Amount" icon="receipt" tone="blue" key="rep_collected" meta="Confirmed" />
-            <x-portal.kpi-card label="Tickets Distributed" icon="ticket" tone="yellow" key="rep_tickets_dist" />
+            <x-portal.kpi-card label="Tickets Distributed" icon="ticket" tone="yellow" key="rep_tickets_dist" meta-key="rep_tickets_meta" />
         </section>
 
-        {{-- Line + Doughnut Charts --}}
-        <section class="p-grid p-grid--main-side">
-            <article class="p-card">
+        {{-- Line + Doughnut Charts (Balanced Side-by-Side Analytics Row) --}}
+        <section class="rep-charts-row" aria-label="Registration and Payment Analytics">
+            <article class="p-card rep-chart-card">
                 <div class="p-card__head">
                     <div>
                         <h2 class="p-card__title">Registration Summary Trend</h2>
-                        <p class="p-card__sub">Cumulative &amp; daily participant sign-ups for the selected period</p>
+                        <p class="p-card__sub">Daily participant sign-ups across the selected period</p>
                     </div>
+                    <span class="p-badge p-badge--blue p-badge--plain" id="rep-trend-peak">Peak: 0/day</span>
                 </div>
-                <div class="chart-box" id="rep-line-chart"></div>
+                <div class="rep-chart-stage">
+                    <div class="chart-box" id="rep-line-chart"></div>
+                </div>
             </article>
 
-            <article class="p-card">
+            <article class="p-card rep-chart-card">
                 <div class="p-card__head">
                     <div>
                         <h2 class="p-card__title">Payment Collection Summary</h2>
                         <p class="p-card__sub">Approved, pending, and rejected breakdown</p>
                     </div>
+                    <span class="p-badge p-badge--green p-badge--plain" id="rep-collection-rate">0% approved</span>
                 </div>
-                <div id="rep-payment-doughnut"></div>
+                <div class="rep-doughnut-stage" id="rep-payment-doughnut"></div>
             </article>
         </section>
 

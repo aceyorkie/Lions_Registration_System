@@ -4,7 +4,6 @@
             <div class="p-card__head">
                 <div>
                     <h2 class="p-card__title">Event Activities</h2>
-                    <p class="p-card__sub">Add, edit, disable, or inspect registered participants per activity</p>
                 </div>
                 <button type="button" class="p-btn p-btn--primary" id="btn-add-activity">
                     <x-icon name="plus" :size="17" />
@@ -32,8 +31,8 @@
                         <tr>
                             <th>Activity ID</th>
                             <th>Activity Name</th>
+                            <th>Assigned Venue</th>
                             <th>Description</th>
-                            <th>Registration Availability</th>
                             <th>Registered Participants</th>
                             <th>Status</th>
                             <th>Actions</th>
@@ -62,7 +61,17 @@
                 <input type="hidden" name="id">
                 <div class="p-field">
                     <label for="act-name" class="p-label">Activity Name</label>
-                    <input id="act-name" name="name" type="text" class="p-input" placeholder="e.g. Activity E" required>
+                    <input id="act-name" name="name" type="text" class="p-input" placeholder="e.g. Medical Mission" required>
+                </div>
+                <div class="p-form__row">
+                    <div class="p-field">
+                        <label for="act-venue" class="p-label">Assigned Venue</label>
+                        <input id="act-venue" name="venue" type="text" class="p-input" placeholder="e.g. Venue A – Main Hall" required>
+                    </div>
+                    <div class="p-field">
+                        <label for="act-schedule" class="p-label">Scheduled Date &amp; Time</label>
+                        <input id="act-schedule" name="schedule" type="text" class="p-input" placeholder="e.g. 2026-12-12 · 08:00 AM – 12:00 PM">
+                    </div>
                 </div>
                 <div class="p-field">
                     <label for="act-desc" class="p-label">Description</label>

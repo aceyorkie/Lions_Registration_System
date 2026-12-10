@@ -17,7 +17,6 @@
             <div class="p-card__head">
                 <div>
                     <h2 class="p-card__title">Registered Participants</h2>
-                    <p class="p-card__sub">Approve payments to generate each participant's unique event QR code and confirmation email</p>
                 </div>
                 <div class="p-card__actions">
                     <button type="button" class="p-btn p-btn--ghost p-btn--sm" id="btn-export-participants">
@@ -110,23 +109,20 @@
         <div class="p-dialog__card review-modal">
             <div class="p-dialog__head review-modal__head">
                 <div class="review-modal__identity">
-                    <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
-                        <h2 id="review-dialog-title">Participant Review</h2>
-                        <span class="p-table__id" id="review-header-id">LC-2026-001</span>
-                    </div>
-                    <div class="review-modal__badges" id="review-header-badges"></div>
+                    <h2 id="review-dialog-title">Participant Review</h2>
+                    <span class="review-modal__id" id="review-header-id">LC-2026-001</span>
                 </div>
-                <button type="button" class="p-icon-btn" aria-label="Close" data-close-dialog>
+                <button type="button" class="p-icon-btn review-modal__close" aria-label="Close" data-close-dialog>
                     <x-icon name="x" :size="18" />
                 </button>
             </div>
 
-            {{-- Clean Tab Navigation to eliminate modal crowding --}}
+            {{-- Clean Underline Tab Navigation --}}
             <div class="review-modal__tabs-bar">
-                <div class="p-tabs" role="tablist" aria-label="Review sections">
-                    <button type="button" class="p-tab is-active" role="tab" aria-selected="true" data-review-tab="overview">Overview</button>
-                    <button type="button" class="p-tab" role="tab" aria-selected="false" data-review-tab="proof">Proof of Payment</button>
-                    <button type="button" class="p-tab" role="tab" aria-selected="false" data-review-tab="qr">QR &amp; Email</button>
+                <div class="review-underline-tabs" role="tablist" aria-label="Review sections">
+                    <button type="button" class="review-underline-tab is-active" role="tab" aria-selected="true" data-review-tab="overview">Overview</button>
+                    <button type="button" class="review-underline-tab" role="tab" aria-selected="false" data-review-tab="proof">Proof of Payment</button>
+                    <button type="button" class="review-underline-tab" role="tab" aria-selected="false" data-review-tab="qr">QR &amp; Email</button>
                 </div>
                 <button type="button" class="p-btn p-btn--ghost p-btn--sm" id="btn-open-proof-viewer">
                     <x-icon name="eye" :size="15" />
@@ -134,21 +130,21 @@
                 </button>
             </div>
 
-            {{-- Tab 1: Overview (Participant & Payment Details) --}}
+            {{-- Tab 1: Overview (Borderless 2-Column Participant & Payment Details) --}}
             <div class="review-panel" data-review-panel="overview">
-                <div class="p-grid p-grid--2">
-                    <section class="p-card p-card--soft review-box">
-                        <h3 class="review-box__title">Participant Details</h3>
-                        <dl class="detail-list" id="review-participant-info"></dl>
+                <div class="review-cols">
+                    <section class="review-col">
+                        <h3 class="review-col__title">Participant details</h3>
+                        <dl class="detail-list review-detail-list" id="review-participant-info"></dl>
                     </section>
 
-                    <section class="p-card p-card--soft review-box">
-                        <h3 class="review-box__title">Payment Details</h3>
-                        <dl class="detail-list" id="review-payment-info"></dl>
+                    <section class="review-col">
+                        <h3 class="review-col__title">Payment details</h3>
+                        <dl class="detail-list review-detail-list" id="review-payment-info"></dl>
                     </section>
                 </div>
 
-                {{-- Compact Proof of Payment Strip with quick View action --}}
+                {{-- Compact Proof of Payment Strip --}}
                 <div class="proof-strip">
                     <div class="proof-strip__left">
                         <span class="proof-strip__icon"><x-icon name="receipt" :size="18" /></span>

@@ -77,18 +77,25 @@ class PortalTest extends TestCase
         }
     }
 
-    public function test_qr_scanner_renders_live_camera_controls_without_simulation_panel(): void
+    public function test_qr_scanner_renders_activity_based_checkin_and_live_camera_controls(): void
     {
         $response = $this->get(route('portal.scanner'));
 
         $response->assertOk()
+            ->assertSee('id="scanner-overview-view"', false)
+            ->assertSee('id="scanner-active-view"', false)
+            ->assertSee('id="chk-activity-select"', false)
+            ->assertSee('id="chk-selected-venue"', false)
+            ->assertSee('Open QR Scanner')
+            ->assertSee('Back to Activity Selection')
+            ->assertSee('Attendance History')
+            ->assertSee('id="scanner-history-tbody"', false)
             ->assertSee('id="qr-video"', false)
             ->assertSee('Start Scanner')
             ->assertSee('Stop Scanner')
             ->assertSee('id="scanner-camera-select"', false)
-            ->assertSee('Recent Check-ins')
-            ->assertSee('Confirm Participant Check-in')
-            ->assertSee('Mark as Attended')
+            ->assertSee('Confirm Check-in')
+            ->assertSee('Scan Next Participant')
             ->assertDontSee('Simulate QR Scan Status')
             ->assertDontSee('data-sim-scan', false);
     }
@@ -195,5 +202,18 @@ class PortalTest extends TestCase
         $this->assertStringContainsString('Ace Mendoza', $confirmedHtml);
         $this->assertStringContainsString('000001–010000', $confirmedHtml);
         $this->assertStringContainsString('ASN-2026-001', $confirmedHtml);
+    }
+
+    public function test_activity_attendance_monitoring_page_renders_with_print_and_table(): void
+    {
+        $response = $this->get(route('portal.activities.attendance', ['activity' => 'ACT-001']));
+
+        $response->assertOk()
+            ->assertSee('Attendance Monitoring')
+            ->assertSee('Total Participants')
+            ->assertSee('Print Attendance')
+            ->assertSee('Back to Activities')
+            ->assertSee('id="att-mon-tbody"', false)
+            ->assertSee('data-activity-id="ACT-001"', false);
     }
 }

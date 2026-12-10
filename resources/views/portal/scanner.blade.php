@@ -1,244 +1,405 @@
-<x-portal.layout title="QR Code Scanner" subtitle="Scan participant QR codes to verify registration and record attendance." page="scanner" :admin-only="true">
+<x-portal.layout title="QR Code Scanner" subtitle="Activity-based participant verification and venue attendance check-in" page="scanner" :admin-only="true">
     @push('scripts')
         <script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.min.js" defer></script>
     @endpush
 
     <div class="p-stack">
+        {{-- ================================================================
+             VIEW A: ACTIVITY CHECK-IN OVERVIEW & SELECTION (Default View)
+             ================================================================ --}}
+        <div id="scanner-overview-view" class="p-stack">
+            {{-- Activity & Venue Selection Bar --}}
+            <section class="p-card chk-selector-card" aria-label="Activity and Venue Selection">
+                <div class="p-card__head" style="margin-bottom:14px;">
+                    <h2 class="p-card__title">Select Activity &amp; Venue for Check-in</h2>
+                    <span id="chk-selected-status"></span>
+                </div>
 
-        {{-- Main Scanner & Participant Verification Grid --}}
-        <div class="scanner-layout">
-            {{-- Left: Live Camera QR Scanner Card --}}
-            <article class="p-card scanner-card">
+                <div class="chk-selector-grid">
+                    <div class="p-field" style="gap:5px;">
+                        <label for="chk-activity-select" class="p-label">Activity</label>
+                        <select id="chk-activity-select" class="p-select" aria-label="Select activity for check-in"></select>
+                    </div>
+
+                    <div class="p-field" style="gap:5px;">
+                        <label for="chk-selected-venue" class="p-label">Assigned Venue</label>
+                        <div class="chk-venue-readonly">
+                            <x-icon name="map-pin" :size="16" />
+                            <input id="chk-selected-venue" type="text" readonly value="—" aria-label="Assigned venue">
+                        </div>
+                    </div>
+
+                    <div class="chk-selector-action">
+                        <button type="button" class="p-btn p-btn--primary" id="btn-open-qr-scanner">
+                            <x-icon name="qr-code" :size="17" />
+                            Open QR Scanner
+                        </button>
+                    </div>
+                </div>
+            </section>
+
+            {{-- Attendance History Table (Search, Activity/Venue/Date Filters, Pagination) --}}
+            <article class="p-card p-card--flush" id="scanner-history-card">
                 <div class="p-card__head">
                     <div>
-                        <h2 class="p-card__title">Live Camera Scanner</h2>
-                        <p class="p-card__sub">Align the participant's QR code within the scanning guide</p>
-                    </div>
-                    <span class="p-badge p-badge--muted" id="scanner-state-badge" aria-live="polite">Camera Inactive</span>
-                </div>
-
-                {{-- Live Camera Viewport --}}
-                <div class="scanner-stage" id="scanner-viewport" data-state="idle">
-                    <video id="qr-video" class="scanner-video" playsinline muted></video>
-                    <canvas id="qr-canvas" hidden></canvas>
-
-                    {{-- Active Camera Guide Overlay --}}
-                    <div class="scanner-guide" id="scanner-guide-overlay" hidden>
-
-                        <div class="scanner-frame" id="scanner-frame">
-                            <span class="scanner-frame__corner scanner-frame__corner--tl"></span>
-                            <span class="scanner-frame__corner scanner-frame__corner--tr"></span>
-                            <span class="scanner-frame__corner scanner-frame__corner--bl"></span>
-                            <span class="scanner-frame__corner scanner-frame__corner--br"></span>
-                            <span class="scanner-frame__laser" id="scanner-laser" aria-hidden="true"></span>
-                        </div>
-
-                        <p class="scanner-guide__caption" id="scanner-guide-caption">
-                            Hold QR code steady inside the frame
-                        </p>
-                    </div>
-
-                    {{-- Idle State (Before Camera Starts / After Stopped) --}}
-                    <div class="scanner-overlay" id="scanner-idle-overlay">
-                        <span class="scanner-overlay__icon">
-                            <x-icon name="camera" :size="30" />
-                        </span>
-                        <h3 class="scanner-overlay__title">Camera Scanner Ready</h3>
-                        <p class="scanner-overlay__text">
-                            Start the scanner to activate your device camera and detect participant QR codes automatically.
-                        </p>
-                        <button type="button" class="p-btn p-btn--accent" data-start-scanner>
-                            <x-icon name="camera" :size="17" />
-                            Start Scanner
-                        </button>
-                    </div>
-
-                    {{-- Loading / Initializing State --}}
-                    <div class="scanner-overlay" id="scanner-loading-overlay" hidden role="status" aria-live="polite">
-                        <span class="scanner-spinner" aria-hidden="true"></span>
-                        <h3 class="scanner-overlay__title">Initializing Camera…</h3>
-                        <p class="scanner-overlay__text">
-                            Requesting camera access. Please click <strong>Allow</strong> if your browser prompts for permission.
-                        </p>
-                    </div>
-
-                    {{-- Camera Permission / Device Error State --}}
-                    <div class="scanner-overlay scanner-overlay--error" id="scanner-error-overlay" hidden role="alert">
-                        <span class="scanner-overlay__icon scanner-overlay__icon--error">
-                            <x-icon name="camera-off" :size="28" />
-                        </span>
-                        <h3 class="scanner-overlay__title" id="scanner-error-title">Camera Unavailable</h3>
-                        <p class="scanner-overlay__text" id="scanner-error-msg">
-                            Unable to access a camera on this device. Check browser permissions and try again.
-                        </p>
-                        <button type="button" class="p-btn p-btn--white p-btn--sm" data-start-scanner>
-                            <x-icon name="refresh" :size="15" />
-                            Retry Camera
-                        </button>
+                        <h2 class="p-card__title">Attendance History</h2>
+                        <p class="p-card__sub">Independent check-in records across all activities and venues (click a participant to view their full multi-activity history)</p>
                     </div>
                 </div>
 
-                {{-- Scanner Controls Bar --}}
-                <div class="scanner-controls">
-                    <div class="scanner-controls__primary">
-                        <button type="button" class="p-btn p-btn--primary" id="btn-start-scanner" data-start-scanner>
-                            <x-icon name="play" :size="15" />
-                            Start Scanner
-                        </button>
-                        <button type="button" class="p-btn p-btn--danger-soft" id="btn-stop-scanner" hidden>
-                            <x-icon name="square" :size="14" />
-                            Stop Scanner
-                        </button>
-                        <button type="button" class="p-btn p-btn--accent" id="btn-resume-scanner" hidden>
-                            <x-icon name="scan" :size="16" />
-                            Resume Scanning
-                        </button>
+                <div class="p-toolbar tkt-toolbar-col">
+                    <div class="tkt-toolbar-row">
+                        <div class="tkt-toolbar-left">
+                            <div class="p-search" style="flex:1; min-width:220px; max-width:340px;">
+                                <x-icon name="search" :size="16" />
+                                <input type="search" id="chk-hist-search" placeholder="Search participant name or Reg ID…">
+                            </div>
+                            <button type="button" class="p-btn p-btn--ghost p-btn--sm tkt-filter-toggle" id="btn-chk-hist-filters" aria-expanded="false" aria-controls="chk-hist-adv-filters">
+                                <x-icon name="sliders" :size="15" />
+                                <span>Filters</span>
+                                <span class="tkt-filter-badge" id="chk-hist-filter-count" hidden>0</span>
+                            </button>
+                        </div>
                     </div>
 
-                    <div class="scanner-controls__camera">
-                        <label for="scanner-camera-select" class="p-skip-link">Select camera</label>
-                        <select id="scanner-camera-select" class="p-select p-select--compact scanner-cam-select" aria-label="Select camera device" disabled>
-                            <option value="">Default Camera</option>
-                        </select>
-                        <button type="button" class="p-icon-btn" id="btn-switch-camera" title="Switch camera" aria-label="Switch camera" hidden>
-                            <x-icon name="switch-camera" :size="17" />
-                        </button>
-                    </div>
-                </div>
-
-                {{-- Concise Scanning Instructions --}}
-                <div class="scanner-instructions">
-                    <x-icon name="info" :size="16" />
-                    <span>Position the QR code 15–25 cm from the camera in good lighting. Detection pauses automatically while you review and confirm each check-in.</span>
-                </div>
-            </article>
-
-            {{-- Right: Participant Verification & Check-in Card --}}
-            <article class="p-card scanner-verify-card">
-                <div class="p-card__head">
-                    <div>
-                        <h2 class="p-card__title">Participant Verification</h2>
-                        <p class="p-card__sub">Registration status and attendance confirmation</p>
-                    </div>
-                    <button type="button" class="p-btn p-btn--ghost p-btn--sm" id="scanner-clear-btn">Reset</button>
-                </div>
-
-                {{-- Scanned Participant Details Panel --}}
-                <div id="scan-result-details" hidden>
-                    <dl class="detail-list">
-                        <div class="detail-row">
-                            <dt>Participant Name</dt>
-                            <dd id="scan-res-name">—</dd>
+                    <div id="chk-hist-adv-filters" class="tkt-adv-filters" hidden>
+                        <div class="tkt-adv-filters__grid">
+                            <div class="tkt-adv-filters__field">
+                                <label for="chk-hist-activity">Activity</label>
+                                <select id="chk-hist-activity" class="p-select p-select--compact" aria-label="Filter attendance by activity">
+                                    <option value="">All Activities</option>
+                                </select>
+                            </div>
+                            <div class="tkt-adv-filters__field">
+                                <label for="chk-hist-venue">Venue</label>
+                                <select id="chk-hist-venue" class="p-select p-select--compact" aria-label="Filter attendance by venue">
+                                    <option value="">All Venues</option>
+                                </select>
+                            </div>
+                            <div class="tkt-adv-filters__field">
+                                <label for="chk-hist-date">Check-in Date</label>
+                                <input type="date" id="chk-hist-date" class="p-input p-input--compact" aria-label="Filter attendance by date">
+                            </div>
                         </div>
-                        <div class="detail-row">
-                            <dt>Registration ID</dt>
-                            <dd class="p-table__id" id="scan-res-id">—</dd>
+                        <div class="tkt-adv-filters__foot">
+                            <button type="button" class="p-btn p-btn--ghost p-btn--sm" id="chk-hist-reset">Reset Filters</button>
                         </div>
-                        <div class="detail-row">
-                            <dt>Selected Activity</dt>
-                            <dd id="scan-res-activity">—</dd>
-                        </div>
-                        <div class="detail-row">
-                            <dt>Club</dt>
-                            <dd id="scan-res-club">—</dd>
-                        </div>
-                        <div class="detail-row">
-                            <dt>Payment Status</dt>
-                            <dd id="scan-res-payment">—</dd>
-                        </div>
-                        <div class="detail-row">
-                            <dt>Attendance Status</dt>
-                            <dd id="scan-res-attendance">—</dd>
-                        </div>
-                    </dl>
-
-                    <div class="scanner-verify-actions">
-                        <button type="button" class="p-btn p-btn--primary" id="btn-confirm-checkin">
-                            <x-icon name="check-circle" :size="17" />
-                            Confirm Participant Check-in
-                        </button>
-                        <button type="button" class="p-btn p-btn--accent" id="btn-mark-attended">
-                            <x-icon name="award" :size="17" />
-                            Mark as Attended
-                        </button>
-                        <button type="button" class="p-btn p-btn--ghost" id="btn-view-scanned-details">
-                            <x-icon name="eye" :size="17" />
-                            View Details
-                        </button>
-                        <button type="button" class="p-btn p-btn--ghost" id="btn-scan-next" hidden>
-                            <x-icon name="camera" :size="16" />
-                            Scan Next
-                        </button>
                     </div>
                 </div>
 
-                <div id="scan-empty-hint" class="scanner-verify-empty">
-                    <span class="scanner-verify-empty__icon">
-                        <x-icon name="qr-code" :size="28" />
-                    </span>
-                    <strong>No Participant Selected</strong>
-                    <p>Point the camera at a participant's QR code to load their registration record and confirm check-in.</p>
+                <div class="p-table-wrap">
+                    <table class="p-table">
+                        <thead>
+                            <tr>
+                                <th>Check-in ID</th>
+                                <th>Participant Name</th>
+                                <th>Registration ID</th>
+                                <th>Activity</th>
+                                <th>Venue</th>
+                                <th>Check-in Date</th>
+                                <th>Check-in Time</th>
+                                <th>Check-in Status</th>
+                            </tr>
+                        </thead>
+                        <tbody id="scanner-history-tbody"></tbody>
+                    </table>
                 </div>
-
-                {{-- Secondary Manual Reference Lookup (Fallback for unreadable badges) --}}
-                <form id="scanner-manual-form" class="scanner-manual">
-                    <label for="scanner-ref-input" class="p-label">Manual Registration Lookup</label>
-                    <div class="scanner-manual__row">
-                        <input
-                            id="scanner-ref-input"
-                            type="text"
-                            class="p-input"
-                            placeholder="e.g. LC-2026-001 or participant name"
-                            autocomplete="off"
-                        >
-                        <button type="submit" class="p-btn p-btn--ghost">
-                            <x-icon name="search" :size="16" />
-                            Verify
-                        </button>
-                    </div>
-                </form>
             </article>
         </div>
 
-        {{-- Recent Check-ins Log --}}
-        <article class="p-card p-card--flush">
-            <div class="p-card__head">
-                <div>
-                    <h2 class="p-card__title">Recent Check-ins</h2>
-                    <p class="p-card__sub">Latest participant verifications and attendance updates</p>
+        {{-- ================================================================
+             VIEW B: ACTIVE ACTIVITY QR CODE SCANNER WORKSPACE
+             ================================================================ --}}
+        <div id="scanner-active-view" class="p-stack" hidden>
+            {{-- Active Activity & Venue Context Header --}}
+            <section class="p-card chk-active-bar" aria-label="Active Activity Check-in Context">
+                <div class="chk-active-bar__top">
+                    <div class="chk-active-bar__left">
+                        <div class="chk-active-bar__title-wrap">
+                            <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
+                                <h2 class="p-card__title" id="active-scan-activity" style="font-size:18px;">—</h2>
+                                <span id="active-scan-status"></span>
+                            </div>
+                            <div class="chk-active-bar__meta">
+                                <span><x-icon name="map-pin" :size="14" /> <strong id="active-scan-venue">—</strong></span>
+                                <span><x-icon name="clock" :size="14" /> <span id="active-scan-schedule">—</span></span>
+                            </div>
+                        </div>
+                    </div>
+
+                    <button type="button" class="p-btn p-btn--ghost p-btn--sm" id="btn-back-to-activities">
+                        <x-icon name="arrow-left" :size="15" />
+                        Back to Activity Selection
+                    </button>
                 </div>
+            </section>
+
+            {{-- Main Live Camera Scanner & Participant Verification Grid --}}
+            <div class="scanner-layout">
+                {{-- Left: Live Camera QR Scanner Card --}}
+                <article class="p-card scanner-card">
+                    <div class="p-card__head">
+                        <div class="scanner-title-row">
+                            <h2 class="p-card__title">Live Camera Scanner</h2>
+                            <span class="scanner-info-tip">
+                                <button type="button" class="scanner-info-tip__btn" aria-label="Scanning instructions" aria-describedby="scanner-info-tooltip">
+                                    <x-icon name="info" :size="16" />
+                                </button>
+                                <span class="scanner-info-tip__bubble" id="scanner-info-tooltip" role="tooltip">
+                                    Position the QR code 15–25 cm from the camera in good lighting. Detection pauses automatically while you review and confirm each check-in.
+                                </span>
+                            </span>
+                        </div>
+                        <span class="p-badge p-badge--muted" id="scanner-state-badge" aria-live="polite">Camera Inactive</span>
+                    </div>
+
+                    {{-- Live Camera Viewport --}}
+                    <div class="scanner-stage" id="scanner-viewport" data-state="idle">
+                        <video id="qr-video" class="scanner-video" playsinline muted></video>
+                        <canvas id="qr-canvas" hidden></canvas>
+
+                        {{-- Active Camera Guide Overlay --}}
+                        <div class="scanner-guide" id="scanner-guide-overlay" hidden>
+                            <div class="scanner-frame" id="scanner-frame">
+                                <span class="scanner-frame__corner scanner-frame__corner--tl"></span>
+                                <span class="scanner-frame__corner scanner-frame__corner--tr"></span>
+                                <span class="scanner-frame__corner scanner-frame__corner--bl"></span>
+                                <span class="scanner-frame__corner scanner-frame__corner--br"></span>
+                                <span class="scanner-frame__laser" id="scanner-laser" aria-hidden="true"></span>
+                            </div>
+
+                            <p class="scanner-guide__caption" id="scanner-guide-caption">
+                                Hold QR code steady inside the frame
+                            </p>
+                        </div>
+
+                        {{-- Idle State --}}
+                        <div class="scanner-overlay" id="scanner-idle-overlay">
+                            <span class="scanner-overlay__icon">
+                                <x-icon name="camera" :size="30" />
+                            </span>
+                            <h3 class="scanner-overlay__title">Camera Scanner Ready</h3>
+                            <p class="scanner-overlay__text">
+                                Start the scanner to activate your device camera and detect participant registration QR codes automatically.
+                            </p>
+                            <button type="button" class="p-btn p-btn--accent" data-start-scanner>
+                                <x-icon name="camera" :size="17" />
+                                Start Scanner
+                            </button>
+                        </div>
+
+                        {{-- Loading State --}}
+                        <div class="scanner-overlay" id="scanner-loading-overlay" hidden role="status" aria-live="polite">
+                            <span class="scanner-spinner" aria-hidden="true"></span>
+                            <h3 class="scanner-overlay__title">Initializing Camera…</h3>
+                            <p class="scanner-overlay__text">
+                                Requesting camera access. Please click <strong>Allow</strong> if your browser prompts for permission.
+                            </p>
+                        </div>
+
+                        {{-- Camera Permission / Device Error State --}}
+                        <div class="scanner-overlay scanner-overlay--error" id="scanner-error-overlay" hidden role="alert">
+                            <span class="scanner-overlay__icon scanner-overlay__icon--error">
+                                <x-icon name="camera-off" :size="28" />
+                            </span>
+                            <h3 class="scanner-overlay__title" id="scanner-error-title">Camera Unavailable</h3>
+                            <p class="scanner-overlay__text" id="scanner-error-msg">
+                                Unable to access a camera on this device. Check browser permissions or use Manual Registration Lookup.
+                            </p>
+                            <button type="button" class="p-btn p-btn--white p-btn--sm" data-start-scanner>
+                                <x-icon name="refresh" :size="15" />
+                                Retry Camera
+                            </button>
+                        </div>
+                    </div>
+
+                    {{-- Scanner Controls Bar --}}
+                    <div class="scanner-controls">
+                        <div class="scanner-controls__primary">
+                            <button type="button" class="p-btn p-btn--primary" id="btn-start-scanner" data-start-scanner>
+                                <x-icon name="play" :size="15" />
+                                Start Scanner
+                            </button>
+                            <button type="button" class="p-btn p-btn--danger-soft" id="btn-stop-scanner" hidden>
+                                <x-icon name="square" :size="14" />
+                                Stop Scanner
+                            </button>
+                            <button type="button" class="p-btn p-btn--accent" id="btn-resume-scanner" hidden>
+                                <x-icon name="scan" :size="16" />
+                                Resume Scanning
+                            </button>
+                        </div>
+
+                        <div class="scanner-controls__camera">
+                            <label for="scanner-camera-select" class="p-skip-link">Select camera</label>
+                            <select id="scanner-camera-select" class="p-select p-select--compact scanner-cam-select" aria-label="Select camera device" disabled>
+                                <option value="">Default Camera</option>
+                            </select>
+                            <button type="button" class="p-icon-btn" id="btn-switch-camera" title="Switch camera" aria-label="Switch camera" hidden>
+                                <x-icon name="switch-camera" :size="17" />
+                            </button>
+                        </div>
+                    </div>
+                </article>
+
+                {{-- Right: Activity-Scoped Participant Verification Card --}}
+                <article class="p-card scanner-verify-card">
+                    <div class="p-card__head">
+                        <h2 class="p-card__title">Participant Verification</h2>
+                        <button type="button" class="p-btn p-btn--ghost p-btn--sm" id="scanner-clear-btn">Reset</button>
+                    </div>
+
+                    {{-- Validation Status Banner (Hidden when idle; shown only on scan/lookup results) --}}
+                    <div id="scan-status-banner" class="scan-status scan-status--idle" role="status" aria-live="polite" hidden>
+                        <strong id="scan-status-title"></strong>
+                        <p id="scan-status-desc"></p>
+                    </div>
+
+                    {{-- Scanned Participant Details Panel --}}
+                    <div id="scan-result-details" hidden>
+                        <dl class="detail-list">
+                            <div class="detail-row">
+                                <dt>Participant Full Name</dt>
+                                <dd id="scan-res-name">—</dd>
+                            </div>
+                            <div class="detail-row">
+                                <dt>Registration ID</dt>
+                                <dd class="p-table__id" id="scan-res-id">—</dd>
+                            </div>
+                            <div class="detail-row">
+                                <dt>Email Address</dt>
+                                <dd id="scan-res-email">—</dd>
+                            </div>
+                            <div class="detail-row">
+                                <dt>Registered Activities</dt>
+                                <dd id="scan-res-activities">—</dd>
+                            </div>
+                            <div class="detail-row">
+                                <dt>Club</dt>
+                                <dd id="scan-res-club">—</dd>
+                            </div>
+                            <div class="detail-row">
+                                <dt>Payment Status</dt>
+                                <dd id="scan-res-payment">—</dd>
+                            </div>
+                            <div class="detail-row">
+                                <dt>Attendance (This Activity)</dt>
+                                <dd id="scan-res-attendance">—</dd>
+                            </div>
+                            <div class="detail-row" id="scan-res-prev-row" hidden>
+                                <dt>Previous Check-in</dt>
+                                <dd id="scan-res-prev">—</dd>
+                            </div>
+                        </dl>
+
+                        <div class="scanner-verify-actions">
+                            <button type="button" class="p-btn p-btn--primary" id="btn-confirm-checkin">
+                                <x-icon name="check-circle" :size="17" />
+                                Confirm Check-in
+                            </button>
+                            <button type="button" class="p-btn p-btn--accent" id="btn-scan-next" hidden>
+                                <x-icon name="camera" :size="16" />
+                                Scan Next Participant
+                            </button>
+                            <button type="button" class="p-btn p-btn--ghost" id="btn-return-overview" hidden>
+                                <x-icon name="arrow-left" :size="15" />
+                                Return to Activity Overview
+                            </button>
+                            <button type="button" class="p-btn p-btn--ghost" id="btn-view-scanned-details">
+                                <x-icon name="eye" :size="16" />
+                                Attendance History
+                            </button>
+                        </div>
+                    </div>
+
+                    <div id="scan-empty-hint" class="scanner-verify-empty">
+                        <span class="scanner-verify-empty__icon">
+                            <x-icon name="qr-code" :size="28" />
+                        </span>
+                        <strong>Awaiting Participant QR Code</strong>
+                        <p>Scan a QR code or enter a Registration ID below.</p>
+                    </div>
+
+                    {{-- Manual Registration ID Search --}}
+                    <form id="scanner-manual-form" class="scanner-manual">
+                        <label for="scanner-ref-input" class="p-label">Manual Registration ID Search</label>
+                        <div class="scanner-manual__row">
+                            <input
+                                id="scanner-ref-input"
+                                type="text"
+                                class="p-input"
+                                placeholder="e.g. LC-2026-001, QR token, or full name"
+                                autocomplete="off"
+                            >
+                            <button type="submit" class="p-btn p-btn--ghost">
+                                <x-icon name="search" :size="16" />
+                                Verify
+                            </button>
+                        </div>
+                    </form>
+                </article>
             </div>
-            <div class="p-table-wrap">
-                <table class="p-table">
-                    <thead>
-                        <tr>
-                            <th>Time</th>
-                            <th>Registration ID</th>
-                            <th>Participant</th>
-                            <th>Activity</th>
-                            <th>Scan Status</th>
-                            <th>Attendance</th>
-                        </tr>
-                    </thead>
-                    <tbody id="scanner-log-tbody"></tbody>
-                </table>
-            </div>
-        </article>
+
+            {{-- Live Check-ins Table for Selected Activity Only --}}
+            <article class="p-card p-card--flush">
+                <div class="p-card__head">
+                    <div>
+                        <h2 class="p-card__title" id="active-log-title">Checked-in Participants — Selected Activity</h2>
+                        <p class="p-card__sub">Attendance records recorded for this activity and venue</p>
+                    </div>
+                </div>
+                <div class="p-table-wrap">
+                    <table class="p-table">
+                        <thead>
+                            <tr>
+                                <th>Check-in ID</th>
+                                <th>Participant Name</th>
+                                <th>Registration ID</th>
+                                <th>Venue</th>
+                                <th>Check-in Date</th>
+                                <th>Check-in Time</th>
+                                <th>Status</th>
+                            </tr>
+                        </thead>
+                        <tbody id="scanner-log-tbody"></tbody>
+                    </table>
+                </div>
+            </article>
+        </div>
     </div>
 
-    {{-- Scanned Participant Full Detail Modal --}}
-    <dialog id="scanner-detail-dialog" class="p-dialog" aria-labelledby="scanner-detail-title">
+    {{-- Participant Multi-Activity Attendance History Modal --}}
+    <dialog id="scanner-detail-dialog" class="p-dialog p-dialog--lg" aria-labelledby="scanner-detail-title">
         <div class="p-dialog__card">
             <div class="p-dialog__head">
                 <div>
-                    <h2 id="scanner-detail-title">Participant Details</h2>
-                    <p id="scanner-detail-sub">Complete registration record</p>
+                    <h2 id="scanner-detail-title">Participant Attendance Record</h2>
+                    <p id="scanner-detail-sub">One unique QR code across independent activity check-ins</p>
                 </div>
                 <button type="button" class="p-icon-btn" aria-label="Close" data-close-dialog>
                     <x-icon name="x" :size="18" />
                 </button>
             </div>
+
             <dl class="detail-list" id="scanner-detail-body"></dl>
+
+            <div style="margin-top:18px;">
+                <h3 class="review-col__title" style="margin-bottom:10px;">Activity Attendance Breakdown</h3>
+                <div class="p-table-wrap" style="border:1px solid var(--border); border-radius:12px;">
+                    <table class="p-table">
+                        <thead>
+                            <tr>
+                                <th>Activity</th>
+                                <th>Venue</th>
+                                <th>Attendance</th>
+                                <th>Check-in Time</th>
+                            </tr>
+                        </thead>
+                        <tbody id="scanner-detail-activities-tbody"></tbody>
+                    </table>
+                </div>
+            </div>
+
             <div class="p-dialog__actions">
                 <button type="button" class="p-btn p-btn--primary" data-close-dialog>Close</button>
             </div>

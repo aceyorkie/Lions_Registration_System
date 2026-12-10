@@ -33,7 +33,6 @@
                 </div>
                 <div class="tkt-workspace-controls">
                     <div class="tkt-section-picker">
-                        <label for="ticket-section-select" class="tkt-section-picker__label">Ticket Management Section</label>
                         <select id="ticket-section-select" class="p-select p-select--compact" aria-label="Ticket Management Section">
                             <option value="assignments" selected>Assignments</option>
                             <option value="councils" data-role="admin">Council Allocations</option>
