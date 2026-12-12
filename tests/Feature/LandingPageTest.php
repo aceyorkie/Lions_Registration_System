@@ -2,10 +2,15 @@
 
 namespace Tests\Feature;
 
+use App\Models\Activity;
+use App\Models\Club;
+use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
 class LandingPageTest extends TestCase
 {
+    use RefreshDatabase;
+
     public function test_landing_page_renders_all_sections(): void
     {
         $response = $this->get(route('home'));
@@ -34,19 +39,32 @@ class LandingPageTest extends TestCase
             ->assertSee('name="terms"', false);
     }
 
-    public function test_dropdowns_use_configured_placeholder_options(): void
+    public function test_dropdowns_use_database_activities_and_clubs(): void
     {
-        config()->set('event.activities', [
-            ['value' => 'custom-activity', 'name' => 'Custom Activity', 'icon' => 'leaf', 'description' => 'Test'],
+        $activity = Activity::factory()->create([
+            'slug' => 'custom-activity',
+            'name' => 'Custom Activity',
+            'description' => 'Test database activity',
         ]);
-        config()->set('event.clubs', [
-            ['value' => 'custom-club', 'name' => 'Custom Club'],
+        Activity::factory()->disabled()->create([
+            'slug' => 'hidden-activity',
+            'name' => 'Hidden Activity',
+        ]);
+        $club = Club::factory()->create([
+            'slug' => 'custom-club',
+            'name' => 'Custom Club',
+        ]);
+        Club::factory()->inactive()->create([
+            'slug' => 'hidden-club',
+            'name' => 'Hidden Club',
         ]);
 
         $response = $this->get(route('home'));
 
-        $response->assertSee('<option value="custom-activity">Custom Activity</option>', false)
-            ->assertSee('<option value="custom-club">Custom Club</option>', false);
+        $response->assertSee('<option value="'.$activity->id.'">Custom Activity</option>', false)
+            ->assertDontSee('Hidden Activity')
+            ->assertSee('<option value="'.$club->id.'">Custom Club</option>', false)
+            ->assertDontSee('Hidden Club');
     }
 
     public function test_registration_form_includes_payment_instructions_and_proof_upload(): void
@@ -65,5 +83,23 @@ class LandingPageTest extends TestCase
             ->assertSee('accept=".jpg,.jpeg,.png,.pdf,image/jpeg,image/png,application/pdf"', false)
             ->assertSee('Browse File')
             ->assertSee('Pending Verification');
+    }
+
+    public function test_activities_section_shows_four_cards_initially_and_renders_see_more_when_more_exist(): void
+    {
+        Activity::factory()->count(4)->create();
+
+        $this->get(route('home'))
+            ->assertOk()
+            ->assertDontSee('See More')
+            ->assertDontSee('data-activity-extra', false);
+
+        Activity::factory()->count(2)->create();
+
+        $this->get(route('home'))
+            ->assertOk()
+            ->assertSee('See More')
+            ->assertSee('data-activities-toggle', false)
+            ->assertSee('data-activity-extra="true"', false);
     }
 }

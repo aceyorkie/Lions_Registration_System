@@ -166,6 +166,20 @@
         $$('[data-sidebar-open]').forEach((btn) => btn.addEventListener('click', () => shell.classList.add('is-sidebar-open')));
         $$('[data-sidebar-close]').forEach((btn) => btn.addEventListener('click', () => shell.classList.remove('is-sidebar-open')));
 
+        // Expandable sidebar menu groups
+        $$('[data-sidebar-group-toggle]').forEach((toggleBtn) => {
+            toggleBtn.addEventListener('click', () => {
+                const key = toggleBtn.dataset.sidebarGroupToggle;
+                const group = $(`[data-sidebar-group="${key}"]`);
+                const submenu = $(`[data-sidebar-submenu="${key}"]`);
+                if (!group || !submenu) return;
+                const willOpen = submenu.hidden;
+                submenu.hidden = !willOpen;
+                group.classList.toggle('is-open', willOpen);
+                toggleBtn.setAttribute('aria-expanded', String(willOpen));
+            });
+        });
+
         // Popovers (Notifications & Profile)
         const closeAllPopovers = () => {
             $$('[data-popover-panel]').forEach((p) => { p.hidden = true; });
@@ -194,13 +208,24 @@
             }
         });
 
-        // Notifications filtered by role (Council never sees payment/Admin notifications)
+        // Database-backed Notifications (scoped per authenticated user & role on backend)
+        const notifCsrf = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '';
+        let notifState = window.__PORTAL_NOTIFICATIONS__ || {
+            notifications: [],
+            unreadCount: 0,
+            pendingPaymentsCount: 0,
+            endpoints: {
+                index: '/portal/notifications',
+                markAllRead: '/portal/notifications/mark-all-read',
+            },
+        };
+        let isLoadingNotifs = false;
+
         const renderNotifications = () => {
-            const data = Store.loadData();
             const list = $('[data-notif-list]');
             const countEl = $('[data-notif-count]');
-            const visible = data.notifications.filter((n) => session.role === 'admin' || n.role !== 'admin');
-            const unread = visible.filter((n) => n.unread).length;
+            const visible = Array.isArray(notifState.notifications) ? notifState.notifications : [];
+            const unread = Number(notifState.unreadCount ?? visible.filter((n) => n.unread).length) || 0;
 
             if (countEl) {
                 countEl.textContent = unread;
@@ -208,57 +233,136 @@
             }
             if (list) {
                 list.innerHTML = visible.length
-                    ? visible.map((n) => `
-                        <li class="notif-item${n.unread ? ' is-unread' : ''}">
-                            <span class="notif-item__dot"></span>
-                            <div><strong>${esc(n.title)}</strong><span>${esc(n.meta)}</span></div>
-                        </li>
-                    `).join('')
+                    ? visible.map((n) => {
+                        const stamp = n.timeAgo || n.createdAt || '';
+                        const subline = [n.meta, stamp].filter(Boolean).join(' · ');
+                        return `
+                            <li class="notif-item${n.unread ? ' is-unread' : ''}" data-notif-id="${esc(n.id)}" data-notif-url="${esc(n.url || '')}" data-notif-read-url="${esc(n.markReadUrl || '')}" style="cursor:pointer;">
+                                <span class="notif-item__dot"></span>
+                                <div>
+                                    <strong>${esc(n.title)}</strong>
+                                    <span title="${esc(n.createdAt || '')}">${esc(subline)}</span>
+                                </div>
+                            </li>
+                        `;
+                    }).join('')
                     : '<li class="notif-empty">No notifications right now.</li>';
+
+                $$('.notif-item[data-notif-id]', list).forEach((item) => {
+                    item.addEventListener('click', async () => {
+                        const readUrl = item.dataset.notifReadUrl;
+                        const targetUrl = item.dataset.notifUrl;
+                        const isUnreadItem = item.classList.contains('is-unread');
+
+                        if (isUnreadItem && readUrl) {
+                            try {
+                                const res = await fetch(readUrl, {
+                                    method: 'PATCH',
+                                    headers: {
+                                        Accept: 'application/json',
+                                        'X-CSRF-TOKEN': notifCsrf,
+                                        'X-Requested-With': 'XMLHttpRequest',
+                                    },
+                                });
+                                if (res.ok) {
+                                    const fresh = await res.json();
+                                    if (fresh && Array.isArray(fresh.notifications)) {
+                                        notifState = fresh;
+                                        renderNotifications();
+                                    }
+                                }
+                            } catch {
+                                // Ignore transient failure
+                            }
+                        }
+
+                        if (targetUrl) {
+                            window.location.href = targetUrl;
+                        }
+                    });
+                });
             }
 
-            // Sidebar pending payments badge (Admin only)
-            const pendingCount = data.participants.filter((p) => p.paymentStatus === 'Pending').length;
+            // Sidebar pending payments badge (Admin only, backed by database count)
+            const pendingCount = Number(notifState.pendingPaymentsCount) || 0;
             const badge = $('[data-sidebar-badge="pending-payments"]');
             if (badge) {
                 badge.textContent = pendingCount;
                 badge.hidden = pendingCount === 0;
             }
         };
+
+        const fetchNotifications = async () => {
+            const url = notifState.endpoints?.index || '/portal/notifications';
+            if (isLoadingNotifs) return;
+            isLoadingNotifs = true;
+            try {
+                const response = await fetch(url, {
+                    headers: {
+                        Accept: 'application/json',
+                        'X-Requested-With': 'XMLHttpRequest',
+                    },
+                });
+                if (response.ok) {
+                    const fresh = await response.json();
+                    if (fresh && Array.isArray(fresh.notifications)) {
+                        notifState = fresh;
+                        renderNotifications();
+                    }
+                }
+            } catch {
+                // Retain existing state on transient errors
+            } finally {
+                isLoadingNotifs = false;
+            }
+        };
+
         renderNotifications();
+
+        $('[data-popover-trigger="notifications"]')?.addEventListener('click', () => {
+            fetchNotifications();
+        });
+
+        document.addEventListener('visibilitychange', () => {
+            if (!document.hidden) fetchNotifications();
+        });
 
         const markReadBtn = $('[data-notif-mark-read]');
         if (markReadBtn) {
-            markReadBtn.addEventListener('click', () => {
-                const data = Store.loadData();
-                data.notifications.forEach((n) => {
-                    if (session.role === 'admin' || n.role !== 'admin') n.unread = false;
-                });
-                Store.saveData(data);
-                renderNotifications();
-                Store.toast('All notifications marked as read.');
+            markReadBtn.addEventListener('click', async () => {
+                const url = notifState.endpoints?.markAllRead || '/portal/notifications/mark-all-read';
+                try {
+                    const response = await fetch(url, {
+                        method: 'POST',
+                        headers: {
+                            Accept: 'application/json',
+                            'X-CSRF-TOKEN': notifCsrf,
+                            'X-Requested-With': 'XMLHttpRequest',
+                        },
+                    });
+                    if (response.ok) {
+                        const fresh = await response.json();
+                        if (fresh && Array.isArray(fresh.notifications)) {
+                            notifState = fresh;
+                            renderNotifications();
+                        }
+                        Store.toast('All notifications marked as read.');
+                    }
+                } catch {
+                    Store.toast('Unable to mark notifications as read right now.', 'error');
+                }
             });
         }
 
-        // Demo Role Switcher
-        $$('[data-switch-role]').forEach((btn) => {
-            btn.addEventListener('click', () => {
-                const targetRole = btn.dataset.switchRole;
-                if (targetRole === session.role) return;
-                Store.setSession(targetRole);
-                const isAdminOnly = document.body.dataset.adminOnly === 'true';
-                if (targetRole === 'council' && isAdminOnly) {
-                    window.location.href = document.body.dataset.dashboardUrl;
-                } else {
-                    window.location.reload();
-                }
-            });
-        });
-
-        // Logout
+        // Logout via Laravel session POST form
         $$('[data-portal-logout]').forEach((btn) => {
             btn.addEventListener('click', () => {
                 Store.clearSession();
+                const logoutForm = $('#portal-logout-form');
+                if (logoutForm) {
+                    logoutForm.submit();
+                    return;
+                }
                 window.location.href = document.body.dataset.loginUrl;
             });
         });
@@ -288,49 +392,24 @@
         $$('[data-fill-demo]').forEach((card) => {
             card.addEventListener('click', () => {
                 const role = card.dataset.fillDemo;
-                emailInput.value = role === 'admin' ? 'admin@lionsclub.org' : 'council@lionsclub.org';
-                passInput.value = role === 'admin' ? 'admin123' : 'council123';
+                emailInput.value = card.dataset.demoEmail || (role === 'admin' ? 'admin@lionsclub.org' : 'council.a@lionsclub.org');
+                passInput.value = card.dataset.demoPassword || 'password123';
                 errorBox.hidden = true;
                 emailInput.focus();
-                Store.toast(`Filled ${role === 'admin' ? 'Admin' : 'Council'} demo credentials. Click Sign In to continue.`);
+                Store.toast(`Filled ${role === 'admin' ? 'Admin' : 'Council'} sample credentials. Click Sign In to continue.`);
             });
         });
 
         if (form) {
             form.addEventListener('submit', (e) => {
-                e.preventDefault();
-                const email = emailInput.value.trim().toLowerCase();
+                const email = emailInput.value.trim();
                 const pass = passInput.value;
 
                 if (!email || !pass) {
+                    e.preventDefault();
                     errorText.textContent = 'Please enter both your email address and password.';
                     errorBox.hidden = false;
-                    return;
                 }
-
-                // Determine role automatically from email (no role dropdown!)
-                let account = null;
-                if (email.includes('council')) {
-                    account = { ...Store.DEMO_ACCOUNTS.council, email };
-                } else if (email.includes('admin') || email.includes('@')) {
-                    account = { ...Store.DEMO_ACCOUNTS.admin, email };
-                }
-
-                if (!account || pass.length < 4) {
-                    errorText.textContent = 'Invalid credentials. Try one of the demo accounts below.';
-                    errorBox.hidden = false;
-                    return;
-                }
-
-                errorBox.hidden = true;
-                Store.setSession(account);
-
-                const params = new URLSearchParams(window.location.search);
-                const next = params.get('next');
-                const dest = next && next.startsWith('/portal') && next !== '/portal/login'
-                    ? next
-                    : document.body.dataset.dashboardUrl;
-                window.location.href = dest;
             });
         }
 
@@ -539,7 +618,31 @@
        PAGE: QR CODE SCANNER (Admin Only — Activity-Based Participant Check-in)
        ====================================================================== */
     const initScanner = (session) => {
-        const staffName = `${session?.name || 'Admin'} (Admin)`;
+        const serverPayload = window.__PORTAL_SCANNER__ || null;
+        const state = {
+            activities: Array.isArray(serverPayload?.activities) ? serverPayload.activities : [],
+            attendanceRecords: Array.isArray(serverPayload?.attendanceRecords) ? serverPayload.attendanceRecords : [],
+            endpoints: serverPayload?.endpoints || {
+                verify: '/portal/scanner/verify',
+                checkIn: '/portal/scanner/check-in',
+            },
+        };
+        const csrfToken = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '';
+
+        const apiPost = async (url, body) => {
+            const response = await fetch(url, {
+                method: 'POST',
+                headers: {
+                    Accept: 'application/json',
+                    'Content-Type': 'application/json',
+                    'X-CSRF-TOKEN': csrfToken,
+                    'X-Requested-With': 'XMLHttpRequest',
+                },
+                body: JSON.stringify(body),
+            });
+            const payload = await response.json().catch(() => ({}));
+            return { ok: response.ok, status: response.status, payload };
+        };
 
         const overviewView = $('#scanner-overview-view');
         const activeView = $('#scanner-active-view');
@@ -570,7 +673,9 @@
         const btnSwitchCam = $('#btn-switch-camera');
 
         let selectedActivityId = null;
-        let activeParticipantId = null;
+        let activeParticipant = null;
+        let activeQrToken = null;
+        let isSubmittingCheckin = false;
         let mediaStream = null;
         let scannerState = 'idle'; // 'idle' | 'loading' | 'scanning' | 'paused' | 'error'
         let scanTimerId = null;
@@ -597,96 +702,117 @@
         const historyPager = createPaginator('#scanner-history-tbody', { pageSize: 5 });
         const activeLogPager = createPaginator('#scanner-log-tbody', { pageSize: 5 });
 
-        const todayDate = () => new Date().toISOString().slice(0, 10);
-        const nowTime = () => new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+        const findActivity = (id) => state.activities.find((a) => String(a.id) === String(id));
 
         /* ---------- Multi-Activity Participant Attendance Modal ---------- */
-        const openParticipantHistoryModal = (participantId) => {
-            const data = Store.loadData();
-            const p = data.participants.find((item) => item.id === participantId);
+        const openParticipantHistoryModal = (participantOrRef) => {
+            let p = typeof participantOrRef === 'object' && participantOrRef ? participantOrRef : null;
+            if (!p && typeof participantOrRef === 'string') {
+                const matchingRecords = state.attendanceRecords.filter((r) => r.participantId === participantOrRef);
+                const first = matchingRecords[0];
+                if (!first) return;
+                p = {
+                    id: first.participantId,
+                    fullName: first.participantName,
+                    email: first.participantEmail || '—',
+                    clubName: first.clubName || '—',
+                    paymentStatus: first.paymentStatus || 'Approved',
+                    qrToken: first.qrToken || '—',
+                    attendances: matchingRecords,
+                };
+            }
             if (!p) return;
-            const clubMap = Object.fromEntries(data.clubs.map((c) => [c.id, c.name]));
-            const registeredIds = Store.getParticipantActivities(p);
+
+            const records = Array.isArray(p.attendances) && p.attendances.length
+                ? p.attendances
+                : state.attendanceRecords.filter((r) => r.participantId === p.id);
 
             $('#scanner-detail-title').textContent = p.fullName;
-            $('#scanner-detail-sub').textContent = `Registration ${p.id} · Single QR code valid across registered venues`;
+            $('#scanner-detail-sub').textContent = `Registration ${p.id} · Official attendance history`;
             $('#scanner-detail-body').innerHTML = `
                 <div class="detail-row"><dt>Full Name</dt><dd>${esc(p.fullName)}</dd></div>
                 <div class="detail-row"><dt>Registration ID</dt><dd class="p-table__id">${esc(p.id)}</dd></div>
-                <div class="detail-row"><dt>Email Address</dt><dd>${esc(p.email)}</dd></div>
-                <div class="detail-row"><dt>Club</dt><dd>${esc(clubMap[p.clubId] || p.clubId)}</dd></div>
-                <div class="detail-row"><dt>Payment Status</dt><dd>${Store.statusBadge(p.paymentStatus)}</dd></div>
-                <div class="detail-row"><dt>Unique Registration QR</dt><dd class="p-table__id">${esc(p.qr?.token || 'Not Generated')}</dd></div>
+                <div class="detail-row"><dt>Email Address</dt><dd>${esc(p.email || '—')}</dd></div>
+                <div class="detail-row"><dt>Club</dt><dd>${esc(p.clubName || '—')}</dd></div>
+                <div class="detail-row"><dt>Payment Status</dt><dd>${Store.statusBadge(p.paymentStatus || 'Approved')}</dd></div>
+                <div class="detail-row"><dt>Unique Registration QR</dt><dd class="p-table__id">${esc(p.qrToken || 'Not Generated')}</dd></div>
             `;
 
-            const actRows = registeredIds.map((actId) => {
-                const act = data.activities.find((a) => a.id === actId);
-                const rec = Store.getActivityAttendance(data, p.id, actId);
-                return `
+            $('#scanner-detail-activities-tbody').innerHTML = records.length
+                ? records.map((rec) => `
                     <tr>
-                        <td><span class="p-table__primary">${esc(act?.name || actId)}</span></td>
-                        <td>${esc(act?.venue || 'Venue TBA')}</td>
-                        <td>${Store.statusBadge(rec ? rec.status : 'Not Checked In')}</td>
-                        <td>${rec ? `${esc(rec.date)} · ${esc(rec.time)}` : '—'}</td>
+                        <td><span class="p-table__primary">${esc(rec.activityName)}</span></td>
+                        <td>${esc(rec.venue || 'Venue TBA')}</td>
+                        <td>${Store.statusBadge(rec.status || 'Checked In')}</td>
+                        <td>${esc(rec.date)} · ${esc(rec.time)}</td>
                     </tr>
-                `;
-            });
-            $('#scanner-detail-activities-tbody').innerHTML = actRows.length
-                ? actRows.join('')
-                : '<tr><td colspan="4" class="p-table__empty">No registered activities found.</td></tr>';
+                `).join('')
+                : '<tr><td colspan="4" class="p-table__empty">No attendance records recorded yet.</td></tr>';
 
             openDialog($('#scanner-detail-dialog'));
         };
 
         /* ---------- VIEW A: Activity Overview, Selector & Attendance History ---------- */
-        const syncSelectedActivityPreview = (data) => {
+        const syncSelectedActivityPreview = () => {
             if (!actSelect) return;
-            const stats = Store.computeActivityCheckinStats(data);
-            const currentVal = actSelect.value || selectedActivityId || stats.perActivity[0]?.activity.id || '';
-            actSelect.innerHTML = stats.perActivity.map((item) => (
-                `<option value="${esc(item.activity.id)}">${esc(item.activity.name)} — ${esc(item.activity.venue || 'Venue TBA')}</option>`
-            )).join('');
-            if (currentVal && stats.perActivity.some((i) => i.activity.id === currentVal)) {
-                actSelect.value = currentVal;
+            const currentVal = actSelect.value || selectedActivityId || state.activities[0]?.id || '';
+            actSelect.innerHTML = state.activities.length
+                ? state.activities.map((act) => (
+                    `<option value="${esc(act.id)}">${esc(act.name)} — ${esc(act.venue || 'Venue TBA')}</option>`
+                )).join('')
+                : '<option value="">No activities available</option>';
+
+            if (currentVal && state.activities.some((a) => String(a.id) === String(currentVal))) {
+                actSelect.value = String(currentVal);
             }
-            const picked = stats.perActivity.find((i) => i.activity.id === actSelect.value) || stats.perActivity[0];
+            const picked = findActivity(actSelect.value) || state.activities[0];
             if (picked) {
-                if (venueReadonly) venueReadonly.value = picked.activity.venue || 'Venue TBA';
-                if (statusWrap) statusWrap.innerHTML = Store.statusBadge(picked.activity.checkinStatus || 'Active');
-                if (schedEl) schedEl.textContent = picked.activity.schedule || 'Schedule TBA';
-                if (countEl) countEl.textContent = `${fmt(picked.checkedIn)} / ${fmt(picked.expected)} checked in (${picked.rate}%)`;
+                if (venueReadonly) venueReadonly.value = picked.venue || 'Venue TBA';
+                if (statusWrap) statusWrap.innerHTML = Store.statusBadge(picked.status || 'Active');
+                if (schedEl) schedEl.textContent = picked.schedule || 'Schedule TBA';
+                if (countEl) {
+                    const expected = picked.expectedCount || 0;
+                    const checkedIn = picked.checkedInCount || 0;
+                    const rate = expected > 0 ? Math.min(100, Math.round((checkedIn / expected) * 100)) : 0;
+                    countEl.textContent = `${fmt(checkedIn)} / ${fmt(expected)} checked in (${rate}%)`;
+                }
+            } else if (venueReadonly) {
+                venueReadonly.value = '—';
             }
         };
 
-        const syncHistoryFilters = (data) => {
+        const syncHistoryFilters = () => {
             const actFilter = $('#chk-hist-activity');
             const venueFilter = $('#chk-hist-venue');
             if (actFilter) {
                 const cur = actFilter.value;
                 actFilter.innerHTML = '<option value="">All Activities</option>'
-                    + data.activities.map((a) => `<option value="${esc(a.id)}">${esc(a.name)}</option>`).join('');
+                    + state.activities.map((a) => `<option value="${esc(a.id)}">${esc(a.name)}</option>`).join('');
                 actFilter.value = cur;
             }
             if (venueFilter) {
                 const cur = venueFilter.value;
-                const venues = [...new Set(data.activities.map((a) => a.venue).filter(Boolean))];
+                const venues = [...new Set([
+                    ...state.activities.map((a) => a.venue),
+                    ...state.attendanceRecords.map((r) => r.venue),
+                ].filter(Boolean))];
                 venueFilter.innerHTML = '<option value="">All Venues</option>'
                     + venues.map((v) => `<option value="${esc(v)}">${esc(v)}</option>`).join('');
                 venueFilter.value = cur;
             }
         };
 
-        const renderAttendanceHistory = (data) => {
+        const renderAttendanceHistory = () => {
             const q = ($('#chk-hist-search')?.value || '').trim().toLowerCase();
             const actId = $('#chk-hist-activity')?.value || '';
             const venue = $('#chk-hist-venue')?.value || '';
             const date = $('#chk-hist-date')?.value || '';
 
-            const records = (data.attendanceRecords || []).filter((r) => {
+            const records = state.attendanceRecords.filter((r) => {
                 if (q && !(r.participantName.toLowerCase().includes(q) || r.participantId.toLowerCase().includes(q) || r.id.toLowerCase().includes(q))) {
                     return false;
                 }
-                if (actId && r.activityId !== actId) return false;
+                if (actId && String(r.activityId) !== String(actId)) return false;
                 if (venue && r.venue !== venue) return false;
                 if (date && r.date !== date) return false;
                 return true;
@@ -721,96 +847,24 @@
         };
 
         const renderOverview = () => {
-            const data = Store.loadData();
-            const stats = Store.computeActivityCheckinStats(data);
-            const activeCount = data.activities.filter((a) => (a.checkinStatus || 'Active') === 'Active').length;
-            const totalRem = Math.max(0, stats.totalExpected - stats.totalCheckedIn);
-
-            const setKpi = (key, val) => { const el = $(`[data-kpi="${key}"]`); if (el) el.textContent = val; };
-            const setMeta = (key, val) => { const el = $(`[data-kpi-meta="${key}"]`); if (el) el.textContent = val; };
-
-            setKpi('chk_total_activities', fmt(stats.totalActivities));
-            setMeta('chk_active_meta', `${fmt(activeCount)} active`);
-            setKpi('chk_total_expected', fmt(stats.totalExpected));
-            setKpi('chk_total_checked_in', fmt(stats.totalCheckedIn));
-            setMeta('chk_remaining_meta', `${fmt(totalRem)} remaining`);
-            setKpi('chk_overall_rate', `${stats.overallRate}%`);
-
-            syncSelectedActivityPreview(data);
-            syncHistoryFilters(data);
-
-            const cardsWrap = $('#chk-activity-cards');
-            if (cardsWrap) {
-                cardsWrap.innerHTML = stats.perActivity.map((item) => {
-                    const a = item.activity;
-                    const cStatus = a.checkinStatus || 'Active';
-                    return `
-                        <article class="chk-activity-card">
-                            <div class="chk-activity-card__head">
-                                <div>
-                                    <h3 class="chk-activity-card__title">${esc(a.name)}</h3>
-                                    <span class="chk-activity-card__venue">
-                                        <svg class="icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/></svg>
-                                        ${esc(a.venue || 'Venue TBA')}
-                                    </span>
-                                </div>
-                                ${Store.statusBadge(cStatus)}
-                            </div>
-                            ${a.description ? `<p class="chk-activity-card__desc">${esc(a.description)}</p>` : ''}
-                            <div class="chk-activity-card__stats">
-                                <div><span>Expected</span><strong>${fmt(item.expected)}</strong></div>
-                                <div><span>Checked In</span><strong style="color:var(--green);">${fmt(item.checkedIn)}</strong></div>
-                                <div><span>Remaining</span><strong>${fmt(item.remaining)}</strong></div>
-                            </div>
-                            <div class="chk-progress-wrap">
-                                <div class="chk-progress-head">
-                                    <span>Attendance Progress</span>
-                                    <strong>${fmt(item.checkedIn)} / ${fmt(item.expected)} (${item.rate}%)</strong>
-                                </div>
-                                <div class="chk-progress-track">
-                                    <div class="chk-progress-fill" style="width:${item.rate}%"></div>
-                                </div>
-                            </div>
-                            <div class="chk-activity-card__foot">
-                                <span class="p-help">${esc(a.schedule || 'Schedule TBA')}</span>
-                                <button type="button" class="p-btn p-btn--primary p-btn--sm" data-start-activity="${esc(a.id)}">
-                                    Start Check-in
-                                </button>
-                            </div>
-                        </article>
-                    `;
-                }).join('');
-
-                $$('[data-start-activity]').forEach((btn) => {
-                    btn.addEventListener('click', () => openActivityScanner(btn.dataset.startActivity));
-                });
-            }
-
-            renderAttendanceHistory(data);
+            syncSelectedActivityPreview();
+            syncHistoryFilters();
+            renderAttendanceHistory();
         };
 
         /* ---------- VIEW B: Active Activity Header & Scoped Live Log ---------- */
         const renderActiveContext = () => {
             if (!selectedActivityId) return;
-            const data = Store.loadData();
-            const stats = Store.computeActivityCheckinStats(data);
-            const item = stats.perActivity.find((i) => i.activity.id === selectedActivityId);
-            if (!item) return;
+            const act = findActivity(selectedActivityId);
+            if (!act) return;
 
-            const act = item.activity;
             $('#active-scan-activity').textContent = act.name;
             $('#active-scan-venue').textContent = act.venue || 'Venue TBA';
             $('#active-scan-schedule').textContent = act.schedule || 'Schedule TBA';
-            $('#active-scan-status').innerHTML = Store.statusBadge(act.checkinStatus || 'Active');
-            const activeCountEl = $('#active-scan-count');
-            const activeBarEl = $('#active-scan-bar');
-            if (activeCountEl) activeCountEl.textContent = `${fmt(item.checkedIn)} / ${fmt(item.expected)} (${item.rate}%)`;
-            if (activeBarEl) activeBarEl.style.width = `${item.rate}%`;
-            const verifySubEl = $('#scan-verify-sub');
-            if (verifySubEl) verifySubEl.textContent = `Verifying eligibility for ${act.name} · ${act.venue || 'Venue TBA'}`;
+            $('#active-scan-status').innerHTML = Store.statusBadge(act.status || 'Active');
             $('#active-log-title').textContent = `Checked-in Participants — ${act.name}`;
 
-            const actRecords = (data.attendanceRecords || []).filter((r) => r.activityId === selectedActivityId);
+            const actRecords = state.attendanceRecords.filter((r) => String(r.activityId) === String(selectedActivityId));
             const tbody = $('#scanner-log-tbody');
             if (!tbody) return;
             activeLogPager.render(actRecords, (slice) => {
@@ -1001,91 +1055,103 @@
             $('#scan-status-desc').textContent = desc;
         };
 
-        /* ---------- Activity-Scoped Participant Verification (All 5 Scenarios) ---------- */
-        const showParticipantVerification = (participant) => {
-            const data = Store.loadData();
-            const act = data.activities.find((a) => a.id === selectedActivityId);
-            if (!act) return 'Invalid';
+        /* ---------- Activity-Scoped Backend QR Verification ---------- */
+        const renderVerificationResult = (payload, scannedToken) => {
+            const p = payload?.participant || null;
+            const status = payload?.status || 'invalid';
+            const title = payload?.title || 'Invalid QR Code';
+            const message = payload?.message || 'Unable to verify QR code.';
 
-            const actMap = Object.fromEntries(data.activities.map((a) => [a.id, a.name]));
-            const clubMap = Object.fromEntries(data.clubs.map((c) => [c.id, c.name]));
-            const registeredIds = Store.getParticipantActivities(participant);
-            const isRegisteredForAct = registeredIds.includes(selectedActivityId);
-            const existingCheckin = Store.getActivityAttendance(data, participant.id, selectedActivityId);
-            const requiresApprovedPayment = act.requireApprovedPayment !== false;
-            const isPaymentEligible = !requiresApprovedPayment || participant.paymentStatus === 'Approved';
+            if (!p) {
+                activeParticipant = null;
+                activeQrToken = null;
+                $('#scan-result-details').hidden = true;
+                $('#scan-empty-hint').hidden = false;
+                if (btnScanNext) btnScanNext.hidden = false;
+                setBanner('invalid', title, message);
+                Store.toast(message, 'danger');
+                return;
+            }
 
-            activeParticipantId = participant.id;
+            activeParticipant = p;
+            activeQrToken = scannedToken || p.qrToken || null;
             $('#scan-result-details').hidden = false;
             $('#scan-empty-hint').hidden = true;
 
-            $('#scan-res-name').textContent = participant.fullName;
-            $('#scan-res-id').textContent = participant.id;
-            $('#scan-res-email').textContent = participant.email;
-            $('#scan-res-activities').textContent = registeredIds.map((id) => actMap[id] || id).join(', ') || '—';
-            $('#scan-res-club').textContent = clubMap[participant.clubId] || participant.clubId;
-            $('#scan-res-payment').innerHTML = Store.statusBadge(participant.paymentStatus);
+            $('#scan-res-name').textContent = p.fullName;
+            $('#scan-res-id').textContent = p.id;
+            $('#scan-res-email').textContent = p.email;
+            $('#scan-res-activities').textContent = p.activityName || '—';
+            $('#scan-res-club').textContent = p.clubName || '—';
+            $('#scan-res-payment').innerHTML = Store.statusBadge(p.paymentStatus);
 
             const prevRow = $('#scan-res-prev-row');
             const btnCheckIn = $('#btn-confirm-checkin');
             if (btnScanNext) btnScanNext.hidden = false;
             if (btnReturnOverview) btnReturnOverview.hidden = true;
 
-            // Scenario C: Not Registered for Selected Activity
-            if (!isRegisteredForAct) {
-                $('#scan-res-attendance').innerHTML = Store.statusBadge('Not Registered');
-                if (prevRow) prevRow.hidden = true;
-                setBanner(
-                    'invalid',
-                    'Not Registered for Selected Activity',
-                    `Participant is not registered for this activity. Registered for: ${registeredIds.map((id) => actMap[id] || id).join(', ') || 'None'}.`,
-                );
-                if (btnCheckIn) btnCheckIn.disabled = true;
-                Store.toast(`${participant.fullName} is not registered for ${act.name}.`, 'danger');
-                return 'Not Registered';
-            }
-
-            // Scenario E: Payment Pending / Not Eligible (without altering payment status)
-            if (!isPaymentEligible) {
+            if (status === 'eligible') {
                 $('#scan-res-attendance').innerHTML = Store.statusBadge('Not Yet Checked In');
                 if (prevRow) prevRow.hidden = true;
-                setBanner(
-                    'pending',
-                    participant.paymentStatus === 'Rejected' ? 'Payment Rejected' : 'Payment Pending Verification',
-                    'Payment is still pending verification. Participant check-in is not yet allowed.',
-                );
-                if (btnCheckIn) btnCheckIn.disabled = true;
-                Store.toast('Payment is not yet approved. Check-in blocked.', 'warning');
-                return 'Payment Pending';
+                setBanner('verified', title, message);
+                if (btnCheckIn) btnCheckIn.disabled = false;
+                return;
             }
 
-            // Scenario B: Already Checked In for THIS Activity
-            if (existingCheckin) {
+            if (status === 'already_checked_in') {
+                const ex = payload.existingCheckin;
                 $('#scan-res-attendance').innerHTML = Store.statusBadge('Checked In');
-                if (prevRow) {
+                if (prevRow && ex) {
                     prevRow.hidden = false;
-                    $('#scan-res-prev').textContent = `${existingCheckin.date} at ${existingCheckin.time} · ${existingCheckin.activityName} (${existingCheckin.venue})`;
+                    $('#scan-res-prev').textContent = `${ex.date} at ${ex.time} · ${ex.activityName} (${ex.venue})`;
                 }
-                setBanner(
-                    'already',
-                    'Already Checked In',
-                    'Participant has already checked in for this activity.',
-                );
+                setBanner('already', title, message);
                 if (btnCheckIn) btnCheckIn.disabled = true;
-                Store.toast(`${participant.fullName} has already checked in for ${act.name}.`, 'warning');
-                return 'Already Checked In';
+                Store.toast(message, 'warning');
+                return;
             }
 
-            // Scenario A: Valid Participant — Eligible for Check-in
-            $('#scan-res-attendance').innerHTML = Store.statusBadge('Not Yet Checked In');
+            if (status === 'payment_not_approved') {
+                $('#scan-res-attendance').innerHTML = Store.statusBadge('Not Yet Checked In');
+                if (prevRow) prevRow.hidden = true;
+                setBanner('pending', title, message);
+                if (btnCheckIn) btnCheckIn.disabled = true;
+                Store.toast(message, 'warning');
+                return;
+            }
+
+            $('#scan-res-attendance').innerHTML = Store.statusBadge('Not Registered');
             if (prevRow) prevRow.hidden = true;
-            setBanner(
-                'verified',
-                'Eligible for Check-in',
-                `${participant.fullName} is registered for ${act.name} (${act.venue || 'Venue TBA'}) with Approved payment. Click Confirm Check-in to record attendance.`,
-            );
-            if (btnCheckIn) btnCheckIn.disabled = false;
-            return 'Verified';
+            setBanner('invalid', title, message);
+            if (btnCheckIn) btnCheckIn.disabled = true;
+            Store.toast(message, 'danger');
+        };
+
+        const verifyQrTokenWithServer = async (rawValue) => {
+            if (!selectedActivityId) {
+                Store.toast('Please select an activity before scanning.', 'warning');
+                return;
+            }
+
+            const { validFormat, code, isToken } = extractCandidateCode(rawValue);
+            const tokenToSend = validFormat && isToken ? code : String(rawValue || '').trim();
+
+            setBanner('idle', 'Verifying QR Code…', 'Checking participant eligibility with the server.');
+
+            try {
+                const { payload } = await apiPost(state.endpoints.verify, {
+                    activity_id: Number(selectedActivityId),
+                    qr_token: tokenToSend,
+                });
+                renderVerificationResult(payload, tokenToSend);
+            } catch {
+                activeParticipant = null;
+                activeQrToken = null;
+                $('#scan-result-details').hidden = true;
+                $('#scan-empty-hint').hidden = false;
+                setBanner('invalid', 'Verification Error', 'Could not reach the server to verify this QR code.');
+                Store.toast('Network error while verifying QR code.', 'danger');
+            }
         };
 
         const pauseScannerForReview = () => {
@@ -1109,34 +1175,7 @@
             lastDetectedAt = now;
 
             pauseScannerForReview();
-
-            const { validFormat, code } = extractCandidateCode(normalizedRaw);
-            if (!validFormat || !code) {
-                activeParticipantId = null;
-                $('#scan-result-details').hidden = true;
-                $('#scan-empty-hint').hidden = false;
-                setBanner('invalid', 'Invalid QR Code', 'Invalid QR Code. No matching participant registration was found.');
-                Store.toast('Invalid QR Code. No matching participant registration was found.', 'danger');
-                return true;
-            }
-
-            const data = Store.loadData();
-            const normalized = code.toLowerCase();
-            const participant = data.participants.find(
-                (p) => (p.qr?.token && p.qr.token.toLowerCase() === normalized) || p.id.toLowerCase() === normalized,
-            );
-
-            // Scenario D: Invalid QR Code (no match)
-            if (!participant) {
-                activeParticipantId = null;
-                $('#scan-result-details').hidden = true;
-                $('#scan-empty-hint').hidden = false;
-                setBanner('invalid', 'Invalid QR Code', 'Invalid QR Code. No matching participant registration was found.');
-                Store.toast('Invalid QR Code. No matching participant registration was found.', 'danger');
-                return true;
-            }
-
-            showParticipantVerification(participant);
+            verifyQrTokenWithServer(normalizedRaw);
             return true;
         };
 
@@ -1254,27 +1293,27 @@
 
         /* ---------- Switching Between Overview & Active Scanner ---------- */
         const clearVerification = (shouldResume = false) => {
-            activeParticipantId = null;
+            activeParticipant = null;
+            activeQrToken = null;
             if ($('#scanner-ref-input')) $('#scanner-ref-input').value = '';
             $('#scan-result-details').hidden = true;
             $('#scan-empty-hint').hidden = false;
             if (btnScanNext) btnScanNext.hidden = true;
             if (btnReturnOverview) btnReturnOverview.hidden = true;
-            setBanner('idle', 'Ready to Scan', "Scan a participant's registration QR code or search by Registration ID below.");
+            setBanner('idle', 'Ready to Scan', "Scan a participant's official registration QR code.");
             if (shouldResume && scannerState === 'paused') {
                 resumeScanning();
             }
         };
 
         const openActivityScanner = (activityId) => {
-            const data = Store.loadData();
-            const act = data.activities.find((a) => a.id === activityId);
+            const act = findActivity(activityId);
             if (!act) {
                 Store.toast('Please select an activity before opening the QR scanner.', 'warning');
                 return;
             }
-            selectedActivityId = act.id;
-            if (actSelect) actSelect.value = act.id;
+            selectedActivityId = String(act.id);
+            if (actSelect) actSelect.value = selectedActivityId;
             if (overviewView) overviewView.hidden = true;
             if (activeView) activeView.hidden = false;
             activeLogPager.reset();
@@ -1293,84 +1332,64 @@
             window.scrollTo({ top: 0, behavior: 'smooth' });
         };
 
-        /* ---------- Confirm Activity Check-in ---------- */
-        const confirmActivityCheckin = () => {
-            if (!activeParticipantId || !selectedActivityId) return;
-            const data = Store.loadData();
-            const participant = data.participants.find((p) => p.id === activeParticipantId);
-            const act = data.activities.find((a) => a.id === selectedActivityId);
-            if (!participant || !act) return;
+        /* ---------- Confirm Activity Check-in (Database-Backed) ---------- */
+        const confirmActivityCheckin = async () => {
+            if (!activeQrToken || !selectedActivityId || isSubmittingCheckin) return;
 
-            const registeredIds = Store.getParticipantActivities(participant);
-            if (!registeredIds.includes(act.id)) {
-                Store.toast('Participant is not registered for this activity.', 'danger');
-                return;
-            }
-            if (act.requireApprovedPayment !== false && participant.paymentStatus !== 'Approved') {
-                Store.toast('Payment is still pending verification. Participant check-in is not yet allowed.', 'warning');
-                return;
-            }
-            if (Store.getActivityAttendance(data, participant.id, act.id)) {
-                Store.toast('Participant has already checked in for this activity.', 'warning');
-                return;
-            }
-
-            const dateStr = todayDate();
-            const timeStr = nowTime();
-            const nextSeq = (data.attendanceRecords?.length || 0) + 1;
-            const checkinId = `CHK-2026-${String(nextSeq).padStart(3, '0')}`;
-
-            data.attendanceRecords = data.attendanceRecords || [];
-            data.attendanceRecords.unshift({
-                id: checkinId,
-                participantId: participant.id,
-                participantName: participant.fullName,
-                activityId: act.id,
-                activityName: act.name,
-                venue: act.venue || 'Venue TBA',
-                date: dateStr,
-                time: timeStr,
-                status: 'Checked In',
-                staffName,
-            });
-
-            // Keep participant's legacy primary attendanceStatus synced only if this is their primary activity
-            if (participant.activityId === act.id) {
-                participant.attendanceStatus = 'Checked In';
-            }
-
-            data.activityFeed.unshift({
-                text: `<strong>${esc(participant.fullName)}</strong> checked in at <strong>${esc(act.name)}</strong> (${esc(act.venue || 'Venue TBA')})`,
-                time: 'Just now',
-                tone: 'green',
-            });
-
-            Store.saveData(data);
-
-            // Show confirmation state & options to Scan Next Participant or Return to Overview
-            $('#scan-res-attendance').innerHTML = Store.statusBadge('Checked In');
-            const prevRow = $('#scan-res-prev-row');
-            if (prevRow) {
-                prevRow.hidden = false;
-                $('#scan-res-prev').textContent = `${dateStr} at ${timeStr} · ${act.name} (${act.venue || 'Venue TBA'})`;
-            }
-            setBanner(
-                'verified',
-                'Check-in Successful! Participant attendance has been recorded.',
-                `${participant.fullName} checked in to ${act.name} at ${act.venue || 'Venue TBA'} (UI prototype — stored in browser).`,
-            );
-
+            isSubmittingCheckin = true;
             const btnCheckIn = $('#btn-confirm-checkin');
             if (btnCheckIn) btnCheckIn.disabled = true;
-            if (btnScanNext) btnScanNext.hidden = false;
-            if (btnReturnOverview) btnReturnOverview.hidden = false;
 
-            renderActiveContext();
-            Store.toast('Check-in Successful! Participant attendance has been recorded.', 'success');
+            try {
+                const { ok, payload } = await apiPost(state.endpoints.checkIn, {
+                    activity_id: Number(selectedActivityId),
+                    qr_token: activeQrToken,
+                });
+
+                if (!ok) {
+                    renderVerificationResult(payload, activeQrToken);
+                    return;
+                }
+
+                const rec = payload.attendance;
+                if (rec) {
+                    state.attendanceRecords.unshift(rec);
+                    const act = findActivity(selectedActivityId);
+                    if (act) {
+                        act.checkedInCount = (act.checkedInCount || 0) + 1;
+                    }
+                }
+                if (payload.participant) {
+                    activeParticipant = payload.participant;
+                }
+
+                $('#scan-res-attendance').innerHTML = Store.statusBadge('Checked In');
+                const prevRow = $('#scan-res-prev-row');
+                if (prevRow && rec) {
+                    prevRow.hidden = false;
+                    $('#scan-res-prev').textContent = `${rec.date} at ${rec.time} · ${rec.activityName} (${rec.venue})`;
+                }
+                setBanner(
+                    'verified',
+                    payload.title || 'Check-in Successful! Participant attendance has been recorded.',
+                    payload.message || 'Attendance saved.',
+                );
+
+                if (btnScanNext) btnScanNext.hidden = false;
+                if (btnReturnOverview) btnReturnOverview.hidden = false;
+
+                renderActiveContext();
+                Store.toast(payload.title || 'Check-in Successful!', 'success');
+            } catch {
+                if (btnCheckIn) btnCheckIn.disabled = false;
+                Store.toast('Network error while recording attendance.', 'danger');
+            } finally {
+                isSubmittingCheckin = false;
+            }
         };
 
         /* ---------- Event Listeners ---------- */
-        actSelect?.addEventListener('change', () => syncSelectedActivityPreview(Store.loadData()));
+        actSelect?.addEventListener('change', () => syncSelectedActivityPreview());
         $('#btn-open-qr-scanner')?.addEventListener('click', () => {
             const chosenId = actSelect?.value;
             if (!chosenId) {
@@ -1407,46 +1426,29 @@
             }
         });
 
-        // Manual Registration ID Search
+        // Official QR Token Fallback Form (Strictly QR token — never accepts arbitrary participant details)
         $('#scanner-manual-form')?.addEventListener('submit', (e) => {
             e.preventDefault();
             if (!selectedActivityId) {
-                Store.toast('Select an activity before verifying a participant.', 'warning');
+                Store.toast('Select an activity before verifying a QR code.', 'warning');
                 return;
             }
             const val = ($('#scanner-ref-input').value || '').trim();
             if (!val) {
-                Store.toast('Enter a Registration ID, QR token, or participant name.', 'warning');
+                Store.toast('Enter an official participant QR token (e.g. LCQR-XXXX-XXXX-XXXX).', 'warning');
                 return;
             }
-            const data = Store.loadData();
-            const q = val.toLowerCase();
-            const participant = data.participants.find(
-                (p) => p.id.toLowerCase() === q
-                    || (p.qr?.token && p.qr.token.toLowerCase() === q)
-                    || p.fullName.toLowerCase().includes(q),
-            );
-
-            if (!participant) {
-                activeParticipantId = null;
-                $('#scan-result-details').hidden = true;
-                $('#scan-empty-hint').hidden = false;
-                setBanner('invalid', 'Invalid QR Code', 'Invalid QR Code. No matching participant registration was found.');
-                Store.toast('Invalid QR Code. No matching participant registration was found.', 'danger');
-                return;
-            }
-
             if (scannerState === 'scanning') {
                 pauseScannerForReview();
             }
-            showParticipantVerification(participant);
+            verifyQrTokenWithServer(val);
         });
 
         $('#scanner-clear-btn')?.addEventListener('click', () => clearVerification(true));
         btnScanNext?.addEventListener('click', () => clearVerification(true));
         $('#btn-confirm-checkin')?.addEventListener('click', confirmActivityCheckin);
         $('#btn-view-scanned-details')?.addEventListener('click', () => {
-            if (activeParticipantId) openParticipantHistoryModal(activeParticipantId);
+            if (activeParticipant) openParticipantHistoryModal(activeParticipant);
         });
 
         // Attendance History Search & Collapsible Advanced Filters
@@ -1473,7 +1475,7 @@
         const onHistFilter = () => {
             historyPager.reset();
             updateHistFilterBadge();
-            renderAttendanceHistory(Store.loadData());
+            renderAttendanceHistory();
         };
         ['#chk-hist-search', ...histFilterSelectors].forEach((sel) => {
             $(sel)?.addEventListener('input', onHistFilter);
@@ -1486,14 +1488,14 @@
             });
             historyPager.reset();
             updateHistFilterBadge();
-            renderAttendanceHistory(Store.loadData());
+            renderAttendanceHistory();
         });
         updateHistFilterBadge();
 
         // Cleanly release camera hardware when leaving the scanner page
         window.addEventListener('pagehide', releaseStream);
         window.addEventListener('beforeunload', releaseStream);
-        $$('.sidebar__link, [data-portal-logout]').forEach((link) => {
+        $$('.sidebar__link, .sidebar__sublink, [data-portal-logout]').forEach((link) => {
             link.addEventListener('click', releaseStream);
         });
 
@@ -1501,13 +1503,64 @@
     };
 
     /* ======================================================================
-       PAGE: PARTICIPANTS MANAGEMENT (Admin Only — Approval, QR & Email UI)
+       PAGE: PARTICIPANTS MANAGEMENT (Admin Only — Database-Backed)
        ====================================================================== */
     const initParticipants = (chrome) => {
+        const serverPayload = window.__PORTAL_PARTICIPANTS__ || null;
+        const state = serverPayload
+            ? {
+                participants: Array.isArray(serverPayload.participants) ? serverPayload.participants : [],
+                activities: Array.isArray(serverPayload.activities) ? serverPayload.activities : [],
+                clubs: Array.isArray(serverPayload.clubs) ? serverPayload.clubs : [],
+            }
+            : null;
+        const csrfToken = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '';
+
+        const getDataset = () => state || Store.loadData();
+        const findParticipant = (id) => getDataset().participants.find((x) => x.id === id);
+        const upsertParticipant = (updated) => {
+            if (!state || !updated) return;
+            const idx = state.participants.findIndex((x) => x.recordId === updated.recordId || x.id === updated.id);
+            if (idx >= 0) {
+                state.participants[idx] = updated;
+            } else {
+                state.participants.unshift(updated);
+            }
+        };
+
+        const syncPendingSidebarBadge = () => {
+            if (!state) {
+                chrome.refreshChrome();
+                return;
+            }
+            const pendingCount = state.participants.filter((p) => p.paymentStatus === 'Pending').length;
+            const badge = $('[data-sidebar-badge="pending-payments"]');
+            if (badge) {
+                badge.textContent = pendingCount;
+                badge.hidden = pendingCount === 0;
+            }
+        };
+
+        const apiRequest = async (url, method, body = null) => {
+            const response = await fetch(url, {
+                method,
+                headers: {
+                    Accept: 'application/json',
+                    'Content-Type': 'application/json',
+                    'X-CSRF-TOKEN': csrfToken,
+                    'X-Requested-With': 'XMLHttpRequest',
+                },
+                body: body ? JSON.stringify(body) : null,
+            });
+            const payload = await response.json().catch(() => ({}));
+            return { ok: response.ok, status: response.status, payload };
+        };
+
         let reviewingId = null;
         let qrModalParticipantId = null;
         let proofViewerParticipantId = null;
         let activeReviewTab = 'overview';
+        let activePartTab = serverPayload?.mode === 'verification' ? 'verification' : 'approved';
         let isProcessingPayment = false;
 
         /** Build a crisp visual proof-of-payment receipt PNG (or return real uploaded preview URL). */
@@ -1665,7 +1718,7 @@
         };
 
         const populateSelects = () => {
-            const data = Store.loadData();
+            const data = getDataset();
             const actOpts = data.activities.map((a) => `<option value="${esc(a.id)}">${esc(a.name)}</option>`).join('');
             const clubOpts = data.clubs.map((c) => `<option value="${esc(c.id)}">${esc(c.name)}</option>`).join('');
 
@@ -1675,8 +1728,8 @@
             $('#edit-part-club').innerHTML = clubOpts;
         };
 
-        const getFiltered = () => {
-            const data = Store.loadData();
+        const getFiltered = (tab = activePartTab) => {
+            const data = getDataset();
             const q = ($('#part-search').value || '').trim().toLowerCase();
             const act = $('#part-filter-activity').value;
             const club = $('#part-filter-club').value;
@@ -1685,6 +1738,12 @@
             const date = $('#part-filter-date').value;
 
             return data.participants.filter((p) => {
+                if (tab === 'approved') {
+                    if (p.paymentStatus !== 'Approved') return false;
+                } else {
+                    const targetStatus = status === 'Rejected' ? 'Rejected' : 'Pending';
+                    if (p.paymentStatus !== targetStatus) return false;
+                }
                 if (q && !(
                     p.fullName.toLowerCase().includes(q)
                     || p.email.toLowerCase().includes(q)
@@ -1693,21 +1752,51 @@
                 )) return false;
                 if (act && p.activityId !== act) return false;
                 if (club && p.clubId !== club) return false;
-                if (status && p.paymentStatus !== status) return false;
                 if (emailStatus && (p.emailConfirmation?.status || 'Pending') !== emailStatus) return false;
                 if (date && p.registeredAt !== date) return false;
                 return true;
             });
         };
 
-        const participantsPager = createPaginator('#participants-tbody', { pageSize: 5 });
+        const approvedPager = createPaginator('#approved-participants-tbody', { pageSize: 5 });
+        const verificationPager = createPaginator('#verification-participants-tbody', { pageSize: 5 });
+
+        const switchPartTab = (tabName) => {
+            activePartTab = tabName === 'verification' ? 'verification' : 'approved';
+            $$('[data-part-tab]').forEach((tabBtn) => {
+                const isActive = tabBtn.dataset.partTab === activePartTab;
+                tabBtn.classList.toggle('is-active', isActive);
+                tabBtn.setAttribute('aria-selected', String(isActive));
+            });
+            $$('[data-part-panel]').forEach((panel) => {
+                panel.hidden = panel.dataset.partPanel !== activePartTab;
+            });
+            const heading = $('#part-table-heading');
+            const sub = $('#part-table-sub');
+            if (heading) {
+                heading.textContent = activePartTab === 'approved' ? 'Approved Participants' : 'Payment Verification';
+            }
+            if (sub) {
+                sub.textContent = activePartTab === 'approved'
+                    ? 'Participants with verified payments and issued event QR codes'
+                    : 'Submitted registrations awaiting manual payment proof review';
+            }
+            approvedPager.reset();
+            verificationPager.reset();
+            render();
+        };
+
+        $$('[data-part-tab]').forEach((tabBtn) => {
+            tabBtn.addEventListener('click', () => switchPartTab(tabBtn.dataset.partTab));
+        });
 
         const render = () => {
-            const data = Store.loadData();
+            const data = getDataset();
             const actMap = Object.fromEntries(data.activities.map((a) => [a.id, a.name]));
             const clubMap = Object.fromEntries(data.clubs.map((c) => [c.id, c.name]));
 
             const approvedCount = data.participants.filter((p) => p.paymentStatus === 'Approved').length;
+            const pendingCount = data.participants.filter((p) => p.paymentStatus === 'Pending').length;
             const qrReadyCount = data.participants.filter((p) => Boolean(p.qr?.token)).length;
             const failedEmailCount = data.participants.filter((p) => p.emailConfirmation?.status === 'Failed').length;
 
@@ -1715,42 +1804,88 @@
             $('[data-kpi="part_approved"]').textContent = fmt(approvedCount);
             const qrMetaEl = $('[data-kpi-meta="part_qr_meta"]');
             if (qrMetaEl) qrMetaEl.textContent = `${fmt(qrReadyCount)} QR generated`;
-            $('[data-kpi="part_pending"]').textContent = fmt(data.participants.filter((p) => p.paymentStatus === 'Pending').length);
+            $('[data-kpi="part_pending"]').textContent = fmt(pendingCount);
             const failedEl = $('[data-kpi="part_email_failed"]');
             if (failedEl) failedEl.textContent = fmt(failedEmailCount);
+            const approvedTabBadge = $('#part-tab-approved-count');
+            const verificationTabBadge = $('#part-tab-verification-count');
+            if (approvedTabBadge) approvedTabBadge.textContent = fmt(approvedCount);
+            if (verificationTabBadge) verificationTabBadge.textContent = fmt(pendingCount);
+            syncPendingSidebarBadge();
 
-            const rows = getFiltered();
-            const tbody = $('#participants-tbody');
-            participantsPager.render(rows, (slice) => {
-                tbody.innerHTML = slice.length
-                    ? slice.map((p) => `
-                        <tr>
-                            <td><span class="p-table__id">${esc(p.id)}</span></td>
-                            <td>
-                                <span class="p-table__primary">${esc(p.fullName)}</span>
-                                <span class="p-table__sub">${esc(p.email)}</span>
-                            </td>
-                            <td>${esc(actMap[p.activityId] || p.activityId)}</td>
-                            <td>${esc(clubMap[p.clubId] || p.clubId)}</td>
-                            <td>${Store.statusBadge(p.paymentStatus)}</td>
-                            <td style="white-space:nowrap;">${esc(p.registeredAt)}</td>
-                            <td>
-                                <div class="p-table__actions">
-                                    <button type="button" class="p-btn p-btn--ghost p-btn--sm" data-review-participant="${esc(p.id)}">Review</button>
-                                    <button type="button" class="p-icon-btn" title="Edit participant" aria-label="Edit ${esc(p.fullName)}" data-edit-participant="${esc(p.id)}">
-                                        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/></svg>
-                                    </button>
-                                </div>
-                            </td>
-                        </tr>
-                    `).join('')
-                    : '<tr><td colspan="7" class="p-table__empty">No participants match the current filters.</td></tr>';
+            // Render Tab 1: Approved Participants
+            const approvedRows = getFiltered('approved');
+            const approvedTbody = $('#approved-participants-tbody');
+            if (approvedTbody) {
+                approvedPager.render(approvedRows, (slice) => {
+                    approvedTbody.innerHTML = slice.length
+                        ? slice.map((p) => `
+                            <tr>
+                                <td><span class="p-table__id">${esc(p.id)}</span></td>
+                                <td><span class="p-table__primary">${esc(p.fullName)}</span></td>
+                                <td><span class="p-table__sub" style="margin-top:0; font-size:13px;">${esc(p.email)}</span></td>
+                                <td>${esc(p.activityName || actMap[p.activityId] || p.activityId)}</td>
+                                <td>${esc(p.clubName || clubMap[p.clubId] || p.clubId)}</td>
+                                <td style="white-space:nowrap;">${esc(p.registeredAt)}</td>
+                                <td>
+                                    <div class="p-table__actions">
+                                        <button type="button" class="p-btn p-btn--ghost p-btn--sm" data-review-participant="${esc(p.id)}">View Details</button>
+                                        <button type="button" class="p-icon-btn" title="Edit participant" aria-label="Edit ${esc(p.fullName)}" data-edit-participant="${esc(p.id)}">
+                                            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/></svg>
+                                        </button>
+                                    </div>
+                                </td>
+                            </tr>
+                        `).join('')
+                        : '<tr><td colspan="7" class="p-table__empty">No approved participants match the current filters.</td></tr>';
 
-                $$('[data-review-participant]').forEach((btn) => btn.addEventListener('click', () => openReview(btn.dataset.reviewParticipant)));
-                $$('[data-quick-proof]').forEach((btn) => btn.addEventListener('click', () => openProofViewer(btn.dataset.quickProof)));
-                $$('[data-quick-qr]').forEach((btn) => btn.addEventListener('click', () => openQrModal(btn.dataset.quickQr)));
-                $$('[data-edit-participant]').forEach((btn) => btn.addEventListener('click', () => openEdit(btn.dataset.editParticipant)));
-            });
+                    $$('[data-review-participant]', approvedTbody).forEach((btn) => btn.addEventListener('click', () => openReview(btn.dataset.reviewParticipant)));
+                    $$('[data-edit-participant]', approvedTbody).forEach((btn) => btn.addEventListener('click', () => openEdit(btn.dataset.editParticipant)));
+                });
+            }
+
+            // Render Tab 2: Payment Verification
+            const verificationRows = getFiltered('verification');
+            const verificationTbody = $('#verification-participants-tbody');
+            if (verificationTbody) {
+                verificationPager.render(verificationRows, (slice) => {
+                    verificationTbody.innerHTML = slice.length
+                        ? slice.map((p) => {
+                            const proofFile = p.payment?.receiptFile || 'receipt.png';
+                            const submittedAt = p.payment?.submittedAt || p.registeredAt;
+                            const isPending = p.paymentStatus === 'Pending';
+                            return `
+                                <tr>
+                                    <td><span class="p-table__id">${esc(p.id)}</span></td>
+                                    <td><span class="p-table__primary">${esc(p.fullName)}</span></td>
+                                    <td><span class="p-table__sub" style="margin-top:0; font-size:13px;">${esc(p.email)}</span></td>
+                                    <td>${esc(p.activityName || actMap[p.activityId] || p.activityId)}</td>
+                                    <td>${esc(p.clubName || clubMap[p.clubId] || p.clubId)}</td>
+                                    <td>
+                                        <button type="button" class="p-link-btn" data-quick-proof="${esc(p.id)}">${esc(proofFile)}</button>
+                                    </td>
+                                    <td style="white-space:nowrap;">${esc(submittedAt)}</td>
+                                    <td>${Store.statusBadge(p.paymentStatus)}</td>
+                                    <td>
+                                        <div class="p-table__actions">
+                                            <button type="button" class="p-btn p-btn--ghost p-btn--sm" data-quick-proof="${esc(p.id)}">View Proof</button>
+                                            ${isPending ? `<button type="button" class="p-btn p-btn--success p-btn--sm" data-inline-payment-action="Approved" data-participant-id="${esc(p.id)}">Approve</button>` : ''}
+                                            ${isPending ? `<button type="button" class="p-btn p-btn--danger-soft p-btn--sm" data-inline-payment-action="Rejected" data-participant-id="${esc(p.id)}">Reject</button>` : ''}
+                                            <button type="button" class="p-btn p-btn--ghost p-btn--sm" data-review-participant="${esc(p.id)}">Review</button>
+                                        </div>
+                                    </td>
+                                </tr>
+                            `;
+                        }).join('')
+                        : '<tr><td colspan="9" class="p-table__empty">No pending payments awaiting verification.</td></tr>';
+
+                    $$('[data-quick-proof]', verificationTbody).forEach((btn) => btn.addEventListener('click', () => openProofViewer(btn.dataset.quickProof)));
+                    $$('[data-review-participant]', verificationTbody).forEach((btn) => btn.addEventListener('click', () => openReview(btn.dataset.reviewParticipant)));
+                    $$('[data-inline-payment-action]', verificationTbody).forEach((btn) => {
+                        btn.addEventListener('click', () => submitPaymentDecision(btn.dataset.participantId, btn.dataset.inlinePaymentAction, { fromModal: false }));
+                    });
+                });
+            }
         };
 
         const populateReviewModal = (p, data) => {
@@ -1766,8 +1901,8 @@
             $('#review-participant-info').innerHTML = `
                 <div class="detail-row"><dt>Email</dt><dd>${esc(p.email)}</dd></div>
                 <div class="detail-row"><dt>Address</dt><dd>${esc(p.address)}</dd></div>
-                <div class="detail-row"><dt>Activity</dt><dd>${esc(actMap[p.activityId] || p.activityId)}</dd></div>
-                <div class="detail-row"><dt>Club</dt><dd>${esc(clubMap[p.clubId] || p.clubId)}</dd></div>
+                <div class="detail-row"><dt>Activity</dt><dd>${esc(p.activityName || actMap[p.activityId] || p.activityId)}</dd></div>
+                <div class="detail-row"><dt>Club</dt><dd>${esc(p.clubName || clubMap[p.clubId] || p.clubId)}</dd></div>
                 <div class="detail-row"><dt>Registered</dt><dd>${esc(p.registeredAt)}</dd></div>
             `;
 
@@ -1780,6 +1915,7 @@
             `;
 
             const proofImgUrl = getProofImageUrl(p);
+            const isPdf = Boolean(pay.isPdf);
             $('#review-receipt-file').textContent = pay.receiptFile || 'receipt.png';
             const receiptMeta = $('#review-receipt-meta');
             if (receiptMeta) {
@@ -1789,9 +1925,20 @@
             if (proofSub) {
                 proofSub.textContent = `File: ${pay.receiptFile || 'receipt.png'} · Ref: ${pay.reference}`;
             }
+            const proofStage = $('#review-proof-stage');
+            const proofPdfStage = $('#review-proof-pdf-stage');
             const proofImg = $('#review-proof-img');
-            if (proofImg) {
-                proofImg.src = proofImgUrl;
+            if (isPdf) {
+                if (proofStage) proofStage.hidden = true;
+                if (proofPdfStage) proofPdfStage.hidden = false;
+                const pdfName = $('#review-proof-pdf-name');
+                const pdfLink = $('#btn-open-proof-pdf');
+                if (pdfName) pdfName.textContent = pay.receiptFile || 'receipt.pdf';
+                if (pdfLink) pdfLink.href = proofImgUrl;
+            } else {
+                if (proofStage) proofStage.hidden = false;
+                if (proofPdfStage) proofPdfStage.hidden = true;
+                if (proofImg) proofImg.src = proofImgUrl;
             }
 
             // Show Official QR Code & Email panel ONLY when Payment is Approved & QR token exists
@@ -1811,7 +1958,9 @@
                 $('#review-email-note').textContent = p.emailConfirmation?.note
                     || (emailStatus === 'Failed'
                         ? 'Previous email delivery failed. Click Resend Confirmation Email to retry using the existing QR code.'
-                        : 'UI Prototype: Confirmation email preview is ready. Live SMTP delivery requires Laravel Mail backend.');
+                        : (emailStatus === 'Sent'
+                            ? `Confirmation email sent${p.emailConfirmation?.sentAt ? ` on ${p.emailConfirmation.sentAt}` : ''}.`
+                            : 'Confirmation email is ready to be sent.'));
             }
 
             // Prevent duplicate approval clicks when already Approved
@@ -1831,9 +1980,12 @@
         };
 
         const openProofViewer = (id) => {
-            const data = Store.loadData();
-            const p = data.participants.find((x) => x.id === id);
+            const p = findParticipant(id);
             if (!p) return;
+            if (p.payment?.isPdf && p.payment?.receiptImageUrl) {
+                window.open(p.payment.receiptImageUrl, '_blank', 'noopener');
+                return;
+            }
             proofViewerParticipantId = id;
             const pay = p.payment || { amount: 1500, method: 'Bank Transfer', reference: 'N/A', receiptFile: 'receipt.png' };
             $('#proof-viewer-title').textContent = `Proof of Payment — ${p.fullName}`;
@@ -1844,11 +1996,10 @@
         };
 
         const downloadProofImage = (id) => {
-            const data = Store.loadData();
-            const p = data.participants.find((x) => x.id === id);
+            const p = findParticipant(id);
             if (!p) return;
             const link = document.createElement('a');
-            link.href = getProofImageUrl(p);
+            link.href = p.payment?.receiptDownloadUrl || getProofImageUrl(p);
             link.download = p.payment?.receiptFile || `${p.id}-proof-of-payment.png`;
             document.body.appendChild(link);
             link.click();
@@ -1857,8 +2008,8 @@
         };
 
         const openReview = (id) => {
-            const data = Store.loadData();
-            const p = data.participants.find((x) => x.id === id);
+            const data = getDataset();
+            const p = findParticipant(id);
             if (!p) return;
             reviewingId = id;
             switchReviewTab('overview');
@@ -1882,8 +2033,7 @@
         });
 
         const openQrModal = (id) => {
-            const data = Store.loadData();
-            const p = data.participants.find((x) => x.id === id);
+            const p = findParticipant(id);
             if (!p || !p.qr?.token) {
                 Store.toast('QR code is only available after payment is approved.', 'warning');
                 return;
@@ -1897,8 +2047,8 @@
         };
 
         const openEmailPreview = (id) => {
-            const data = Store.loadData();
-            const p = data.participants.find((x) => x.id === id);
+            const data = getDataset();
+            const p = findParticipant(id);
             if (!p || !p.qr?.token) return;
             const actMap = Object.fromEntries(data.activities.map((a) => [a.id, a.name]));
             const clubMap = Object.fromEntries(data.clubs.map((c) => [c.id, c.name]));
@@ -1919,8 +2069,8 @@
                             <dl class="detail-list">
                                 <div class="detail-row"><dt>Full Name</dt><dd>${esc(p.fullName)}</dd></div>
                                 <div class="detail-row"><dt>Email Address</dt><dd>${esc(p.email)}</dd></div>
-                                <div class="detail-row"><dt>Selected Activity</dt><dd>${esc(actMap[p.activityId] || p.activityId)}</dd></div>
-                                <div class="detail-row"><dt>Club</dt><dd>${esc(clubMap[p.clubId] || p.clubId)}</dd></div>
+                                <div class="detail-row"><dt>Selected Activity</dt><dd>${esc(p.activityName || actMap[p.activityId] || p.activityId)}</dd></div>
+                                <div class="detail-row"><dt>Club</dt><dd>${esc(p.clubName || clubMap[p.clubId] || p.clubId)}</dd></div>
                                 <div class="detail-row"><dt>Reference Number</dt><dd class="p-table__id">${esc(p.id)}</dd></div>
                             </dl>
                         </div>
@@ -1929,12 +2079,12 @@
                             <span class="p-help">Present this QR code at the event venue for check-in scanning and verification.</span>
                             <img src="${qrDataUrl}" alt="Participant QR Code" width="176" height="176" style="border:1px solid var(--border); border-radius:12px; padding:6px;">
                             <span class="p-table__id">${esc(p.qr.token)}</span>
-                            <span class="p-help">Downloadable PNG attachment will also be included via Laravel Mail.</span>
+                            <span class="p-help">A downloadable PNG copy of this QR code is also attached to this email.</span>
                         </div>
                         <div class="email-card__reminder">
                             <strong>Reminder:</strong> Keep this QR code accessible on your mobile phone or bring a printed copy to the venue.
                         </div>
-                        <p class="p-help">Organizer Contact (placeholder): contact@example.com · +00 000 000 0000</p>
+                        <p class="p-help">Organizer Contact: contact@example.com · +00 000 000 0000</p>
                     </div>
                     <div class="email-card__foot">&copy; ${new Date().getFullYear()} Lions Club Event Registration</div>
                 </div>
@@ -1942,25 +2092,35 @@
             openDialog($('#email-preview-dialog'));
         };
 
-        const triggerResendEmail = (id) => {
-            const data = Store.loadData();
-            const p = data.participants.find((x) => x.id === id);
+        const triggerResendEmail = async (id) => {
+            const p = findParticipant(id);
             if (!p || p.paymentStatus !== 'Approved' || !p.qr?.token) {
                 Store.toast('Payment must be approved before resending a confirmation email.', 'warning');
                 return;
             }
-            // Reuse existing valid QR token — NEVER generate a new QR code on resend!
-            p.emailConfirmation = {
-                status: 'Pending',
-                sentAt: p.emailConfirmation?.sentAt || null,
-                note: `Resend requested (UI prototype) reusing existing QR token ${p.qr.token}. Connect Laravel Mail & SMTP in .env to deliver live emails.`,
-            };
-            Store.saveData(data);
-            if (reviewingId === id) {
-                populateReviewModal(p, data);
+            if (!p.endpoints?.resendEmail) return;
+
+            const resendBtns = [$('#btn-resend-email'), $('#btn-email-preview-resend')].filter(Boolean);
+            resendBtns.forEach((b) => { b.disabled = true; });
+
+            try {
+                const { ok, payload } = await apiRequest(p.endpoints.resendEmail, 'POST');
+                if (payload.participant) {
+                    upsertParticipant(payload.participant);
+                    if (reviewingId === id) {
+                        populateReviewModal(payload.participant, getDataset());
+                    }
+                    render();
+                }
+                Store.toast(
+                    payload.message || (ok ? 'Confirmation email resent.' : 'Failed to resend confirmation email.'),
+                    ok ? 'success' : 'danger',
+                );
+            } catch {
+                Store.toast('Network error while resending confirmation email.', 'danger');
+            } finally {
+                resendBtns.forEach((b) => { b.disabled = false; });
             }
-            render();
-            Store.toast(`UI Prototype: Confirmation email queued using existing QR ${p.qr.token} (no live SMTP email sent).`, 'warning');
         };
 
         $('#btn-open-qr-modal')?.addEventListener('click', () => {
@@ -1976,8 +2136,7 @@
             if (reviewingId) triggerResendEmail(reviewingId);
         });
         $('#btn-download-qr-png')?.addEventListener('click', () => {
-            const data = Store.loadData();
-            const p = data.participants.find((x) => x.id === qrModalParticipantId);
+            const p = findParticipant(qrModalParticipantId);
             if (!p || !p.qr?.token) return;
             const link = document.createElement('a');
             link.href = createQrPngDataUrl(p.qr.token, 480);
@@ -1989,8 +2148,7 @@
         });
 
         const openEdit = (id) => {
-            const data = Store.loadData();
-            const p = data.participants.find((x) => x.id === id);
+            const p = findParticipant(id);
             if (!p) return;
             const form = $('#edit-participant-form');
             form.elements.id.value = p.id;
@@ -2002,89 +2160,107 @@
             openDialog($('#edit-participant-dialog'));
         };
 
-        $$('[data-payment-action]').forEach((btn) => {
-            btn.addEventListener('click', () => {
-                if (!reviewingId || isProcessingPayment) return;
-                const newStatus = btn.dataset.paymentAction;
-                const data = Store.loadData();
-                const p = data.participants.find((x) => x.id === reviewingId);
-                if (!p) return;
+        const submitPaymentDecision = async (participantId, newStatus, { fromModal = true } = {}) => {
+            if (!participantId || isProcessingPayment) return;
+            const p = findParticipant(participantId);
+            if (!p || !p.endpoints?.paymentStatus) return;
 
-                // Prevent duplicate approval / duplicate QR generation
-                if (newStatus === 'Approved' && p.paymentStatus === 'Approved') {
-                    Store.toast('Payment is already approved. Existing QR code preserved.', 'warning');
+            if (newStatus === 'Approved' && p.paymentStatus === 'Approved') {
+                Store.toast('Payment is already approved. Existing QR code preserved.', 'warning');
+                return;
+            }
+
+            isProcessingPayment = true;
+            const actionButtons = [
+                ...$$('[data-payment-action]'),
+                ...$$(`[data-inline-payment-action][data-participant-id="${CSS.escape(participantId)}"]`),
+            ];
+            actionButtons.forEach((b) => { b.disabled = true; });
+
+            try {
+                const { ok, payload } = await apiRequest(p.endpoints.paymentStatus, 'PATCH', { status: newStatus });
+
+                if (!ok || !payload.participant) {
+                    Store.toast(payload.message || 'Unable to update payment status.', 'danger');
                     return;
                 }
 
-                isProcessingPayment = true;
-                try {
-                    const nowStamp = new Date().toISOString().slice(0, 16).replace('T', ' ');
-                    p.paymentStatus = newStatus;
+                upsertParticipant(payload.participant);
+                render();
 
-                    if (newStatus === 'Approved') {
-                        // Generate unique opaque QR token ONLY if participant doesn't already have one
-                        if (!p.qr?.token) {
-                            p.qr = {
-                                token: Store.generateUniqueQrToken(data.participants),
-                                status: 'Generated',
-                                generatedAt: nowStamp,
-                            };
-                        } else if (p.qr.status === 'Not Generated') {
-                            p.qr.status = 'Generated';
-                        }
-                        p.emailConfirmation = {
-                            status: 'Pending',
-                            sentAt: null,
-                            note: 'UI Prototype: Payment approved & QR generated locally. Connect Laravel Mail & SMTP in .env to automatically deliver the confirmation email.',
-                        };
-                        data.activityFeed.unshift({
-                            text: `<strong>${esc(p.fullName)}</strong> payment approved · QR token <code>${esc(p.qr.token)}</code> generated`,
-                            time: 'Just now',
-                            tone: 'green',
-                        });
-                        Store.saveData(data);
-                        populateReviewModal(p, data);
+                if (newStatus === 'Approved') {
+                    if (fromModal && reviewingId === participantId) {
+                        populateReviewModal(payload.participant, getDataset());
                         switchReviewTab('qr');
-                        render();
-                        chrome.refreshChrome();
-                        Store.toast(`Payment approved & QR token ${p.qr.token} generated. Preview email ready (SMTP backend required for live sending).`, 'success');
-                    } else {
-                        // Pending or Rejected: never generate a QR code or send an email
-                        if (!p.qr?.token) {
-                            p.qr = { token: null, status: 'Not Generated', generatedAt: null };
-                        }
-                        data.activityFeed.unshift({
-                            text: `<strong>${esc(p.fullName)}</strong> payment manually set to <strong>${esc(newStatus)}</strong>`,
-                            time: 'Just now',
-                            tone: 'yellow',
-                        });
-                        Store.saveData(data);
-                        closeDialog($('#payment-review-dialog'));
-                        render();
-                        chrome.refreshChrome();
-                        Store.toast(`Payment status updated to ${newStatus}. No QR code or confirmation email sent.`, newStatus === 'Rejected' ? 'danger' : 'default');
                     }
-                } finally {
-                    isProcessingPayment = false;
+                    Store.toast(
+                        payload.message || 'Payment approved and moved to Approved Participants.',
+                        payload.email_delivered === false ? 'warning' : 'success',
+                    );
+                } else {
+                    if (fromModal) {
+                        closeDialog($('#payment-review-dialog'));
+                    }
+                    Store.toast(
+                        payload.message || `Payment status updated to ${newStatus}.`,
+                        newStatus === 'Rejected' ? 'danger' : 'default',
+                    );
+                }
+            } catch {
+                Store.toast('Network error while saving payment decision.', 'danger');
+            } finally {
+                isProcessingPayment = false;
+                const current = findParticipant(participantId);
+                actionButtons.forEach((b) => {
+                    if (b.dataset.paymentAction === 'Approved' && current?.paymentStatus === 'Approved') {
+                        b.disabled = true;
+                    } else {
+                        b.disabled = false;
+                    }
+                });
+            }
+        };
+
+        $$('[data-payment-action]').forEach((btn) => {
+            btn.addEventListener('click', () => {
+                if (reviewingId) {
+                    submitPaymentDecision(reviewingId, btn.dataset.paymentAction, { fromModal: true });
                 }
             });
         });
 
-        $('#edit-participant-form')?.addEventListener('submit', (e) => {
+        $('#edit-participant-form')?.addEventListener('submit', async (e) => {
             e.preventDefault();
             const form = e.target;
-            const data = Store.loadData();
-            const p = data.participants.find((x) => x.id === form.elements.id.value);
-            if (!p) return;
-            p.fullName = form.elements.fullName.value.trim();
-            p.email = form.elements.email.value.trim();
-            p.address = form.elements.address.value.trim();
-            p.activityId = form.elements.activityId.value;
-            p.clubId = form.elements.clubId.value;
-            Store.saveData(data);
-            closeDialog($('#edit-participant-dialog'));
-            render();
-            Store.toast('Participant details updated.', 'success');
+            const p = findParticipant(form.elements.id.value);
+            if (!p || !p.endpoints?.update) return;
+
+            const submitBtn = form.querySelector('button[type="submit"]');
+            if (submitBtn) submitBtn.disabled = true;
+
+            try {
+                const { ok, payload } = await apiRequest(p.endpoints.update, 'PUT', {
+                    full_name: form.elements.fullName.value.trim(),
+                    email: form.elements.email.value.trim(),
+                    address: form.elements.address.value.trim(),
+                    activity: form.elements.activityId.value,
+                    club: form.elements.clubId.value,
+                });
+
+                if (!ok || !payload.participant) {
+                    Store.toast(payload.message || 'Failed to update participant details.', 'danger');
+                    return;
+                }
+
+                upsertParticipant(payload.participant);
+                closeDialog($('#edit-participant-dialog'));
+                render();
+                Store.toast('Participant details updated.', 'success');
+            } catch {
+                Store.toast('Network error while updating participant details.', 'danger');
+            } finally {
+                if (submitBtn) submitBtn.disabled = false;
+            }
         });
 
         const partFilterBtn = $('#btn-part-toggle-filters');
@@ -2108,7 +2284,8 @@
         });
 
         const onFilterChange = () => {
-            participantsPager.reset();
+            approvedPager.reset();
+            verificationPager.reset();
             updatePartFilterBadge();
             render();
         };
@@ -2125,18 +2302,19 @@
             $('#part-filter-status').value = '';
             if ($('#part-filter-email')) $('#part-filter-email').value = '';
             $('#part-filter-date').value = '';
-            participantsPager.reset();
+            approvedPager.reset();
+            verificationPager.reset();
             updatePartFilterBadge();
             render();
         });
         updatePartFilterBadge();
 
         $('#btn-export-participants')?.addEventListener('click', () => {
-            const data = Store.loadData();
+            const data = getDataset();
             const actMap = Object.fromEntries(data.activities.map((a) => [a.id, a.name]));
             const clubMap = Object.fromEntries(data.clubs.map((c) => [c.id, c.name]));
             const rows = getFiltered().map((p) => [
-                p.id, p.fullName, p.email, p.address, actMap[p.activityId] || p.activityId, clubMap[p.clubId] || p.clubId, p.paymentStatus, p.qr?.status || 'Not Generated', p.qr?.token || '', p.emailConfirmation?.status || 'Pending', p.registeredAt,
+                p.id, p.fullName, p.email, p.address, p.activityName || actMap[p.activityId] || p.activityId, p.clubName || clubMap[p.clubId] || p.clubId, p.paymentStatus, p.qr?.status || 'Not Generated', p.qr?.token || '', p.emailConfirmation?.status || 'Pending', p.registeredAt,
             ]);
             Store.downloadCsv('lions-participants.csv', ['Registration ID', 'Full Name', 'Email', 'Address', 'Selected Activity', 'Club', 'Payment Status', 'QR Status', 'QR Token', 'Email Status', 'Registration Date'], rows);
             Store.toast(`Exported ${rows.length} participant records to CSV.`, 'success');
@@ -2149,9 +2327,53 @@
 
 
     /* ======================================================================
-       PAGE: ACTIVITIES MANAGEMENT (Admin Only)
+       PAGE: ACTIVITIES MANAGEMENT (Admin Only — Database-Backed)
        ====================================================================== */
     const initActivities = () => {
+        const serverPayload = window.__PORTAL_ACTIVITIES__ || null;
+        const state = serverPayload
+            ? {
+                activities: Array.isArray(serverPayload.activities) ? serverPayload.activities : [],
+                storeUrl: serverPayload.storeUrl || '/portal/activities',
+            }
+            : null;
+        const csrfToken = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '';
+
+        const getActivities = () => (state ? state.activities : Store.loadData().activities);
+        const findActivity = (id) => getActivities().find((x) => x.id === id);
+        const upsertActivity = (updated) => {
+            if (!state || !updated) return;
+            const idx = state.activities.findIndex((x) => x.recordId === updated.recordId || x.id === updated.id);
+            if (idx >= 0) {
+                state.activities[idx] = updated;
+            } else {
+                state.activities.push(updated);
+            }
+        };
+
+        const apiRequest = async (url, method, body = null) => {
+            const response = await fetch(url, {
+                method,
+                headers: {
+                    Accept: 'application/json',
+                    'Content-Type': 'application/json',
+                    'X-CSRF-TOKEN': csrfToken,
+                    'X-Requested-With': 'XMLHttpRequest',
+                },
+                body: body ? JSON.stringify(body) : null,
+            });
+            const payload = await response.json().catch(() => ({}));
+            return { ok: response.ok, status: response.status, payload };
+        };
+
+        const firstValidationMessage = (payload, fallback) => {
+            if (payload?.errors) {
+                const first = Object.values(payload.errors)[0];
+                if (Array.isArray(first) && first[0]) return first[0];
+            }
+            return payload?.message || fallback;
+        };
+
         let pendingDeleteId = null;
         const activitiesPager = createPaginator('#activities-tbody', { pageSize: 5 });
         const actPartPager = createPaginator('#act-part-tbody', { pageSize: 5 });
@@ -2178,8 +2400,7 @@
                 closeRowMenu();
                 return;
             }
-            const data = Store.loadData();
-            const item = data.activities.find((x) => x.id === actId);
+            const item = findActivity(actId);
             if (!item) return;
 
             if (openMenuBtn) openMenuBtn.setAttribute('aria-expanded', 'false');
@@ -2187,7 +2408,7 @@
             openMenuBtn = triggerBtn;
             triggerBtn.setAttribute('aria-expanded', 'true');
 
-            const attendanceUrl = `/portal/activities/${encodeURIComponent(item.id)}/attendance`;
+            const attendanceUrl = item.endpoints?.attendance || `/portal/activities/${encodeURIComponent(item.id)}/attendance`;
             menuEl.innerHTML = `
                 <a href="${attendanceUrl}" class="act-dropdown__item" role="menuitem">
                     <svg class="icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><polyline points="16 11 18 13 22 9"/></svg>
@@ -2218,22 +2439,30 @@
             menuEl.style.top = `${top}px`;
         };
 
-        menuEl.addEventListener('click', (e) => {
+        menuEl.addEventListener('click', async (e) => {
             const btn = e.target.closest('[data-menu-action]');
             if (!btn || !openMenuActId) return;
             const actId = openMenuActId;
             const action = btn.dataset.menuAction;
             closeRowMenu();
 
-            const d = Store.loadData();
-            const item = d.activities.find((x) => x.id === actId);
+            const item = findActivity(actId);
             if (!item) return;
 
             if (action === 'toggle') {
-                item.status = item.status === 'Active' ? 'Disabled' : 'Active';
-                Store.saveData(d);
-                render();
-                Store.toast(`${item.name} is now ${item.status}.`, 'success');
+                if (!item.endpoints?.status) return;
+                try {
+                    const { ok, payload } = await apiRequest(item.endpoints.status, 'PATCH');
+                    if (!ok || !payload.activity) {
+                        Store.toast(firstValidationMessage(payload, 'Unable to update activity status.'), 'danger');
+                        return;
+                    }
+                    upsertActivity(payload.activity);
+                    render();
+                    Store.toast(payload.message || `${payload.activity.name} status updated.`, 'success');
+                } catch {
+                    Store.toast('Network error while updating activity status.', 'danger');
+                }
             } else if (action === 'edit') {
                 const form = $('#activity-form');
                 $('#act-dialog-title').textContent = `Edit ${item.name}`;
@@ -2265,11 +2494,11 @@
 
         const render = () => {
             closeRowMenu();
-            const data = Store.loadData();
+            const activities = getActivities();
             const q = ($('#act-search').value || '').trim().toLowerCase();
             const status = $('#act-filter-status').value;
 
-            const rows = data.activities.filter((a) => {
+            const rows = activities.filter((a) => {
                 if (q && !(a.name.toLowerCase().includes(q) || a.id.toLowerCase().includes(q) || a.description.toLowerCase().includes(q))) return false;
                 if (status && a.status !== status) return false;
                 return true;
@@ -2279,7 +2508,9 @@
             activitiesPager.render(rows, (slice) => {
                 tbody.innerHTML = slice.length
                     ? slice.map((a) => {
-                        const count = data.participants.filter((p) => Store.getParticipantActivities(p).includes(a.id)).length;
+                        const count = typeof a.participantsCount === 'number'
+                            ? a.participantsCount
+                            : (Array.isArray(a.participants) ? a.participants.length : 0);
                         return `
                             <tr>
                                 <td><span class="p-table__id">${esc(a.id)}</span></td>
@@ -2311,10 +2542,9 @@
                 });
 
                 $$('[data-act-participants]').forEach((btn) => btn.addEventListener('click', () => {
-                    const d = Store.loadData();
-                    const item = d.activities.find((x) => x.id === btn.dataset.actParticipants);
-                    const clubMap = Object.fromEntries(d.clubs.map((c) => [c.id, c.name]));
-                    const list = d.participants.filter((p) => Store.getParticipantActivities(p).includes(item.id));
+                    const item = findActivity(btn.dataset.actParticipants);
+                    if (!item) return;
+                    const list = Array.isArray(item.participants) ? item.participants : [];
                     $('#act-part-title').textContent = `${item.name} — Registered Participants`;
                     $('#act-part-sub').textContent = `${list.length} total registered`;
                     actPartPager.reset();
@@ -2324,7 +2554,7 @@
                                 <tr>
                                     <td><span class="p-table__id">${esc(p.id)}</span></td>
                                     <td><span class="p-table__primary">${esc(p.fullName)}</span><span class="p-table__sub">${esc(p.email)}</span></td>
-                                    <td>${esc(clubMap[p.clubId] || p.clubId)}</td>
+                                    <td>${esc(p.clubName || p.clubId || '—')}</td>
                                     <td>${Store.statusBadge(p.paymentStatus)}</td>
                                     <td>${esc(p.registeredAt)}</td>
                                 </tr>
@@ -2344,57 +2574,69 @@
             openDialog($('#activity-form-dialog'));
         });
 
-        $('#activity-form')?.addEventListener('submit', (e) => {
+        $('#activity-form')?.addEventListener('submit', async (e) => {
             e.preventDefault();
             const form = e.target;
-            const d = Store.loadData();
             const id = form.elements.id.value;
-            const name = form.elements.name.value.trim();
-            const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '');
+            const existing = id ? findActivity(id) : null;
+            const url = existing?.endpoints?.update || state?.storeUrl || '/portal/activities';
+            const method = existing ? 'PUT' : 'POST';
 
-            if (id) {
-                const item = d.activities.find((x) => x.id === id);
-                if (item) {
-                    item.name = name;
-                    item.slug = slug || item.slug;
-                    item.venue = form.elements.venue?.value.trim() || item.venue || 'Venue TBA';
-                    item.schedule = form.elements.schedule?.value.trim() || item.schedule || 'Schedule TBA';
-                    item.description = form.elements.description.value.trim();
-                    item.availability = form.elements.availability.value;
-                    item.status = form.elements.status.value;
-                }
-                Store.toast(`${name} updated.`, 'success');
-            } else {
-                const nextNum = String(d.activities.length + 1).padStart(3, '0');
-                d.activities.push({
-                    id: `ACT-${nextNum}`,
-                    slug: slug || `activity-${nextNum}`,
-                    name,
-                    venue: form.elements.venue?.value.trim() || 'Venue TBA',
-                    schedule: form.elements.schedule?.value.trim() || 'Schedule TBA',
-                    icon: 'sparkles',
+            const submitBtn = form.querySelector('button[type="submit"]');
+            if (submitBtn) submitBtn.disabled = true;
+
+            try {
+                const { ok, payload } = await apiRequest(url, method, {
+                    name: form.elements.name.value.trim(),
+                    venue: form.elements.venue?.value.trim() || '',
+                    schedule: form.elements.schedule?.value.trim() || '',
                     description: form.elements.description.value.trim(),
                     availability: form.elements.availability.value,
                     status: form.elements.status.value,
-                    checkinStatus: 'Active',
-                    requireApprovedPayment: true,
                 });
-                Store.toast(`${name} added and synced to public registration options.`, 'success');
+
+                if (!ok || !payload.activity) {
+                    Store.toast(firstValidationMessage(payload, 'Unable to save activity. Please check your inputs.'), 'danger');
+                    return;
+                }
+
+                upsertActivity(payload.activity);
+                closeDialog($('#activity-form-dialog'));
+                render();
+                Store.toast(payload.message || 'Activity saved.', 'success');
+            } catch {
+                Store.toast('Network error while saving activity.', 'danger');
+            } finally {
+                if (submitBtn) submitBtn.disabled = false;
             }
-            Store.saveData(d);
-            closeDialog($('#activity-form-dialog'));
-            render();
         });
 
-        $('#btn-confirm-delete-activity')?.addEventListener('click', () => {
+        $('#btn-confirm-delete-activity')?.addEventListener('click', async () => {
             if (!pendingDeleteId) return;
-            const d = Store.loadData();
-            d.activities = d.activities.filter((x) => x.id !== pendingDeleteId);
-            Store.saveData(d);
-            pendingDeleteId = null;
-            closeDialog($('#activity-delete-dialog'));
-            render();
-            Store.toast('Activity removed.', 'warning');
+            const item = findActivity(pendingDeleteId);
+            if (!item?.endpoints?.destroy) return;
+
+            const confirmBtn = $('#btn-confirm-delete-activity');
+            if (confirmBtn) confirmBtn.disabled = true;
+
+            try {
+                const { ok, payload } = await apiRequest(item.endpoints.destroy, 'DELETE');
+                if (!ok) {
+                    Store.toast(firstValidationMessage(payload, 'Unable to delete activity.'), 'danger');
+                    return;
+                }
+                if (state) {
+                    state.activities = state.activities.filter((x) => x.id !== pendingDeleteId);
+                }
+                pendingDeleteId = null;
+                closeDialog($('#activity-delete-dialog'));
+                render();
+                Store.toast(payload.message || 'Activity removed.', 'warning');
+            } catch {
+                Store.toast('Network error while deleting activity.', 'danger');
+            } finally {
+                if (confirmBtn) confirmBtn.disabled = false;
+            }
         });
 
         const onActFilter = () => {
@@ -2408,57 +2650,55 @@
 
 
     /* ======================================================================
-       PAGE: ACTIVITY ATTENDANCE MONITORING (Admin Only — Dedicated Page + Print)
+       PAGE: ACTIVITY ATTENDANCE MONITORING (Admin Only — Database-Backed + Print)
        ====================================================================== */
     const initActivityAttendance = () => {
         const root = $('#att-mon-root');
         if (!root) return;
-        const activityId = root.dataset.activityId || '';
         const attPager = createPaginator('#att-mon-tbody', { pageSize: 10 });
+        let state = window.__PORTAL_ACTIVITY_ATTENDANCE__ || null;
+        let isRefreshing = false;
 
-        const getContext = () => {
-            const data = Store.loadData();
-            const act = data.activities.find((a) => a.id === activityId) || data.activities[0];
-            const clubMap = Object.fromEntries(data.clubs.map((c) => [c.id, c.name]));
-            const participants = act
-                ? data.participants.filter((p) => Store.getParticipantActivities(p).includes(act.id))
-                : [];
-            const rows = participants.map((p) => {
-                const rec = act ? Store.getActivityAttendance(data, p.id, act.id) : null;
-                return {
-                    participant: p,
-                    club: clubMap[p.clubId] || p.clubId,
-                    checkedIn: Boolean(rec),
-                    attendanceStatus: rec ? rec.status : 'Not Checked In',
-                    checkinStamp: rec ? `${rec.date} · ${rec.time}` : '—',
-                };
-            });
-            return { act, rows };
+        const syncClubFilter = (rows) => {
+            const select = $('#att-mon-filter-club');
+            if (!select) return;
+            const current = select.value;
+            const clubs = [...new Set(rows.map((r) => r.clubName).filter(Boolean))].sort();
+            select.innerHTML = `<option value="">All Clubs</option>${clubs.map((c) => `<option value="${esc(c)}">${esc(c)}</option>`).join('')}`;
+            if (current && clubs.includes(current)) {
+                select.value = current;
+            }
         };
 
         const render = () => {
-            const { act, rows } = getContext();
-            if (!act) return;
+            if (!state || !state.activity) return;
+            const act = state.activity;
+            const rows = (Array.isArray(state.participants) ? state.participants : []).filter((r) => r.checkedIn);
+            const summary = state.summary || {
+                total: rows.length,
+                checkedIn: rows.length,
+                notAttended: 0,
+            };
 
-            const total = rows.length;
-            const checkedInRows = rows.filter((r) => r.checkedIn);
-            const checkedIn = checkedInRows.length;
-            const remaining = Math.max(0, total - checkedIn);
+            syncClubFilter(rows);
 
             $('#att-mon-title').textContent = `${act.name} — Attendance Monitoring`;
-            $('#att-mon-status').innerHTML = Store.statusBadge(act.checkinStatus || act.status || 'Active');
+            $('#att-mon-status').innerHTML = Store.statusBadge(act.status || 'Active');
             $('#att-mon-venue').textContent = act.venue || 'Venue TBA';
             $('#att-mon-schedule').textContent = act.schedule || 'Schedule TBA';
-            $('#att-mon-table-sub').textContent = `Showing ${fmt(checkedIn)} checked-in participant${checkedIn === 1 ? '' : 's'} at ${act.venue || 'Venue TBA'}`;
+            $('#att-mon-table-sub').textContent = `Showing ${fmt(summary.checkedIn)} checked-in participant${summary.checkedIn === 1 ? '' : 's'} at ${act.venue || 'Venue TBA'}`;
 
-            $('[data-kpi="att_total"]').textContent = fmt(total);
-            $('[data-kpi="att_checked_in"]').textContent = fmt(checkedIn);
-            $('[data-kpi="att_remaining"]').textContent = fmt(remaining);
+            $('[data-kpi="att_total"]').textContent = fmt(summary.total);
+            $('[data-kpi="att_checked_in"]').textContent = fmt(summary.checkedIn);
+            $('[data-kpi="att_remaining"]').textContent = fmt(summary.notAttended);
 
             const q = ($('#att-mon-search')?.value || '').trim().toLowerCase();
-            const filtered = checkedInRows.filter((r) => {
-                if (q && !(r.participant.fullName.toLowerCase().includes(q) || r.participant.id.toLowerCase().includes(q) || r.participant.email.toLowerCase().includes(q))) {
-                    return false;
+            const clubFilter = $('#att-mon-filter-club')?.value || '';
+            const filtered = rows.filter((r) => {
+                if (clubFilter && r.clubName !== clubFilter) return false;
+                if (q) {
+                    const haystack = `${r.fullName} ${r.id} ${r.email} ${r.clubName || ''} ${r.venue || ''}`.toLowerCase();
+                    if (!haystack.includes(q)) return false;
                 }
                 return true;
             });
@@ -2468,49 +2708,90 @@
                 tbody.innerHTML = slice.length
                     ? slice.map((r) => `
                         <tr>
-                            <td><span class="p-table__id">${esc(r.participant.id)}</span></td>
                             <td>
-                                <span class="p-table__primary">${esc(r.participant.fullName)}</span>
-                                <span class="p-table__sub">${esc(r.participant.email)}</span>
+                                <span class="p-table__primary">${esc(r.fullName)}</span>
+                                <span class="p-table__sub">${esc(r.id)}${r.clubName ? ` · ${esc(r.clubName)}` : ''}</span>
                             </td>
-                            <td>${esc(r.club)}</td>
-                            <td>${Store.statusBadge(r.participant.paymentStatus)}</td>
-                            <td>${Store.statusBadge(r.attendanceStatus)}</td>
-                            <td style="white-space:nowrap;">${esc(r.checkinStamp)}</td>
+                            <td>${esc(r.email)}</td>
+                            <td>${esc(r.activityName || act.name)}</td>
+                            <td>${esc(r.venue || act.venue || 'Venue TBA')}</td>
+                            <td>${Store.statusBadge(r.attendanceStatus || 'Present')}</td>
+                            <td style="white-space:nowrap;">${esc(r.checkinStamp || '—')}</td>
                         </tr>
                     `).join('')
-                    : '<tr><td colspan="6" class="p-table__empty">No checked-in participants yet for this activity.</td></tr>';
+                    : `<tr><td colspan="6" class="p-table__empty">${rows.length ? 'No checked-in participants match the current search or filter.' : 'No checked-in participants yet for this activity.'}</td></tr>`;
             });
         };
 
+        const refreshAttendance = async (showFeedback = false) => {
+            if (isRefreshing || !state?.refreshUrl) return;
+            isRefreshing = true;
+            const refreshBtn = $('#btn-refresh-attendance');
+            if (refreshBtn) refreshBtn.disabled = true;
+
+            try {
+                const response = await fetch(state.refreshUrl, {
+                    headers: {
+                        Accept: 'application/json',
+                        'X-Requested-With': 'XMLHttpRequest',
+                    },
+                });
+                if (response.ok) {
+                    const fresh = await response.json();
+                    if (fresh && fresh.activity) {
+                        state = fresh;
+                        render();
+                        if (showFeedback) {
+                            Store.toast('Attendance records refreshed from database.', 'success');
+                        }
+                    }
+                }
+            } catch {
+                if (showFeedback) {
+                    Store.toast('Unable to refresh attendance records right now.', 'error');
+                }
+            } finally {
+                isRefreshing = false;
+                if (refreshBtn) refreshBtn.disabled = false;
+            }
+        };
+
         $('#att-mon-search')?.addEventListener('input', () => { attPager.reset(); render(); });
+        $('#att-mon-filter-club')?.addEventListener('change', () => { attPager.reset(); render(); });
+        $('#btn-refresh-attendance')?.addEventListener('click', () => refreshAttendance(true));
+
+        // Automatically sync when returning to this tab or periodically while visible
+        document.addEventListener('visibilitychange', () => {
+            if (!document.hidden) refreshAttendance(false);
+        });
+        window.setInterval(() => {
+            if (!document.hidden) refreshAttendance(false);
+        }, 15000);
 
         $('#btn-print-attendance')?.addEventListener('click', () => {
-            const { act, rows } = getContext();
-            if (!act) return;
-            const total = rows.length;
-            const checkedInRows = rows.filter((r) => r.checkedIn);
-            const checkedIn = checkedInRows.length;
-            const remaining = Math.max(0, total - checkedIn);
+            if (!state || !state.activity) return;
+            const act = state.activity;
+            const rows = (Array.isArray(state.participants) ? state.participants : []).filter((r) => r.checkedIn);
+            const summary = state.summary || { total: rows.length, checkedIn: rows.length, notAttended: 0 };
 
-            const win = window.open('', '_blank', 'width=920,height=740');
+            const win = window.open('', '_blank', 'width=960,height=740');
             if (!win) {
                 window.print();
                 return;
             }
-            const rowsHtml = checkedInRows.length
-                ? checkedInRows.map((r, i) => `
+            const rowsHtml = rows.length
+                ? rows.map((r, i) => `
                     <tr>
                         <td>${i + 1}</td>
-                        <td style="font-family:monospace;font-weight:700;">${esc(r.participant.id)}</td>
-                        <td><strong>${esc(r.participant.fullName)}</strong><br><span style="color:#62738c;font-size:11px;">${esc(r.participant.email)}</span></td>
-                        <td>${esc(r.club)}</td>
-                        <td>${esc(r.participant.paymentStatus)}</td>
-                        <td style="font-weight:700;color:#14935a;">${esc(r.attendanceStatus)}</td>
-                        <td>${esc(r.checkinStamp)}</td>
+                        <td><strong>${esc(r.fullName)}</strong><br><span style="color:#62738c;font-size:11px;font-family:monospace;">${esc(r.id)}</span></td>
+                        <td>${esc(r.email)}</td>
+                        <td>${esc(r.activityName || act.name)}</td>
+                        <td>${esc(r.venue || act.venue || 'Venue TBA')}</td>
+                        <td style="font-weight:700;color:#14935a;">${esc(r.attendanceStatus || 'Present')}</td>
+                        <td>${esc(r.checkinStamp || '—')}</td>
                     </tr>
                 `).join('')
-                : '<tr><td colspan="7" style="text-align:center;padding:18px;color:#62738c;">No checked-in participants yet.</td></tr>';
+                : '<tr><td colspan="7" style="text-align:center;padding:18px;color:#62738c;">No checked-in participants yet for this activity.</td></tr>';
 
             win.document.write(`<!doctype html><html><head><title>Attendance Sheet — ${esc(act.name)}</title><style>
                 body{font-family:system-ui,-apple-system,sans-serif;padding:28px;color:#0f1b3d;margin:0;}
@@ -2537,12 +2818,12 @@
                     <div style="text-align:right;font-size:12px;color:#556;">Printed: ${new Date().toLocaleString()}</div>
                 </div>
                 <div class="summary">
-                    <div class="stat"><span>Total Participants</span><strong>${fmt(total)}</strong></div>
-                    <div class="stat"><span>Checked In</span><strong style="color:#14935a;">${fmt(checkedIn)}</strong></div>
-                    <div class="stat"><span>Not Checked In</span><strong>${fmt(remaining)}</strong></div>
+                    <div class="stat"><span>Total Participants</span><strong>${fmt(summary.total)}</strong></div>
+                    <div class="stat"><span>Checked In</span><strong style="color:#14935a;">${fmt(summary.checkedIn)}</strong></div>
+                    <div class="stat"><span>Not Checked In</span><strong>${fmt(summary.notAttended)}</strong></div>
                 </div>
                 <table>
-                    <thead><tr><th>#</th><th>Reg ID</th><th>Participant</th><th>Club</th><th>Payment</th><th>Attendance</th><th>Check-in Time</th></tr></thead>
+                    <thead><tr><th>#</th><th>Participant</th><th>Email</th><th>Activity</th><th>Venue</th><th>Status</th><th>Check-in Time</th></tr></thead>
                     <tbody>${rowsHtml}</tbody>
                 </table>
                 <div class="foot"><span>Lions Club Event Registration System</span><span>Official Venue Attendance Sheet</span></div>
@@ -2555,21 +2836,65 @@
     };
 
     /* ======================================================================
-       PAGE: CLUB MANAGEMENT (Admin & Council — FULL Functionality for Both!)
+       PAGE: CLUB MANAGEMENT (Admin & Council — Database-Backed)
        ====================================================================== */
     const initClubs = (session) => {
+        const serverPayload = window.__PORTAL_CLUBS__ || null;
+        const state = serverPayload
+            ? {
+                clubs: Array.isArray(serverPayload.clubs) ? serverPayload.clubs : [],
+                storeUrl: serverPayload.storeUrl || '/portal/clubs',
+            }
+            : null;
+        const csrfToken = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '';
+
+        const getClubs = () => (state ? state.clubs : Store.loadData().clubs);
+        const findClub = (id) => getClubs().find((x) => x.id === id);
+        const upsertClub = (updated) => {
+            if (!state || !updated) return;
+            const idx = state.clubs.findIndex((x) => x.recordId === updated.recordId || x.id === updated.id);
+            if (idx >= 0) {
+                state.clubs[idx] = updated;
+            } else {
+                state.clubs.push(updated);
+            }
+        };
+
+        const apiRequest = async (url, method, body = null) => {
+            const response = await fetch(url, {
+                method,
+                headers: {
+                    Accept: 'application/json',
+                    'Content-Type': 'application/json',
+                    'X-CSRF-TOKEN': csrfToken,
+                    'X-Requested-With': 'XMLHttpRequest',
+                },
+                body: body ? JSON.stringify(body) : null,
+            });
+            const payload = await response.json().catch(() => ({}));
+            return { ok: response.ok, status: response.status, payload };
+        };
+
+        const firstValidationMessage = (payload, fallback) => {
+            if (payload?.errors) {
+                const first = Object.values(payload.errors)[0];
+                if (Array.isArray(first) && first[0]) return first[0];
+            }
+            return payload?.message || fallback;
+        };
+
         let pendingDeleteId = null;
         const clubsPager = createPaginator('#clubs-tbody', { pageSize: 5 });
         const clubPartPager = createPaginator('#club-part-tbody', { pageSize: 5 });
 
         const render = () => {
-            const data = Store.loadData();
+            const clubs = getClubs();
 
             const q = ($('#club-search').value || '').trim().toLowerCase();
             const status = $('#club-filter-status').value;
             const council = $('#club-filter-council').value;
 
-            const rows = data.clubs.filter((c) => {
+            const rows = clubs.filter((c) => {
                 if (q && !(c.name.toLowerCase().includes(q) || c.id.toLowerCase().includes(q) || (c.council || '').toLowerCase().includes(q))) return false;
                 if (status && c.status !== status) return false;
                 if (council && c.council !== council) return false;
@@ -2580,7 +2905,9 @@
             clubsPager.render(rows, (slice) => {
                 tbody.innerHTML = slice.length
                     ? slice.map((c) => {
-                        const count = data.participants.filter((p) => p.clubId === c.id).length;
+                        const count = typeof c.participantsCount === 'number'
+                            ? c.participantsCount
+                            : (Array.isArray(c.participants) ? c.participants.length : 0);
                         return `
                             <tr>
                                 <td><span class="p-table__id">${esc(c.id)}</span></td>
@@ -2610,19 +2937,28 @@
                     }).join('')
                     : '<tr><td colspan="7" class="p-table__empty">No clubs match your filter criteria.</td></tr>';
 
-                $$('[data-club-toggle]').forEach((btn) => btn.addEventListener('click', () => {
-                    const d = Store.loadData();
-                    const item = d.clubs.find((x) => x.id === btn.dataset.clubToggle);
-                    if (!item) return;
-                    item.status = item.status === 'Active' ? 'Inactive' : 'Active';
-                    Store.saveData(d);
-                    render();
-                    Store.toast(`${item.name} is now ${item.status}.`, 'success');
+                $$('[data-club-toggle]').forEach((btn) => btn.addEventListener('click', async () => {
+                    const item = findClub(btn.dataset.clubToggle);
+                    if (!item?.endpoints?.status) return;
+                    btn.disabled = true;
+                    try {
+                        const { ok, payload } = await apiRequest(item.endpoints.status, 'PATCH');
+                        if (!ok || !payload.club) {
+                            Store.toast(firstValidationMessage(payload, 'Unable to update club status.'), 'danger');
+                            return;
+                        }
+                        upsertClub(payload.club);
+                        render();
+                        Store.toast(payload.message || `${payload.club.name} is now ${payload.club.status}.`, 'success');
+                    } catch {
+                        Store.toast('Network error while updating club status.', 'danger');
+                    } finally {
+                        btn.disabled = false;
+                    }
                 }));
 
                 $$('[data-club-edit]').forEach((btn) => btn.addEventListener('click', () => {
-                    const d = Store.loadData();
-                    const item = d.clubs.find((x) => x.id === btn.dataset.clubEdit);
+                    const item = findClub(btn.dataset.clubEdit);
                     if (!item) return;
                     const form = $('#club-form');
                     $('#club-dialog-title').textContent = `Edit ${item.name}`;
@@ -2635,8 +2971,7 @@
                 }));
 
                 $$('[data-club-del]').forEach((btn) => btn.addEventListener('click', () => {
-                    const d = Store.loadData();
-                    const item = d.clubs.find((x) => x.id === btn.dataset.clubDel);
+                    const item = findClub(btn.dataset.clubDel);
                     if (!item) return;
                     pendingDeleteId = item.id;
                     $('#club-del-msg').textContent = `Are you sure you want to delete "${item.name}" (${item.id})?`;
@@ -2644,10 +2979,9 @@
                 }));
 
                 $$('[data-club-participants]').forEach((btn) => btn.addEventListener('click', () => {
-                    const d = Store.loadData();
-                    const item = d.clubs.find((x) => x.id === btn.dataset.clubParticipants);
-                    const actMap = Object.fromEntries(d.activities.map((a) => [a.id, a.name]));
-                    const list = d.participants.filter((p) => p.clubId === item.id);
+                    const item = findClub(btn.dataset.clubParticipants);
+                    if (!item) return;
+                    const list = Array.isArray(item.participants) ? item.participants : [];
                     $('#club-part-title').textContent = `${item.name} — Registered Participants`;
                     $('#club-part-sub').textContent = `${list.length} participant${list.length === 1 ? '' : 's'} registered under this club`;
                     const isAdmin = session.role === 'admin';
@@ -2658,7 +2992,7 @@
                                 <tr>
                                     <td><span class="p-table__id">${esc(p.id)}</span></td>
                                     <td><span class="p-table__primary">${esc(p.fullName)}</span></td>
-                                    <td>${esc(actMap[p.activityId] || p.activityId)}</td>
+                                    <td>${esc(p.activityName || p.activityId || '—')}</td>
                                     ${isAdmin ? `<td>${Store.statusBadge(p.paymentStatus)}</td>` : ''}
                                     <td>${esc(p.registeredAt)}</td>
                                 </tr>
@@ -2681,51 +3015,67 @@
             openDialog($('#club-form-dialog'));
         });
 
-        $('#club-form')?.addEventListener('submit', (e) => {
+        $('#club-form')?.addEventListener('submit', async (e) => {
             e.preventDefault();
             const form = e.target;
-            const d = Store.loadData();
             const id = form.elements.id.value;
-            const name = form.elements.name.value.trim();
-            const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '');
+            const existing = id ? findClub(id) : null;
+            const url = existing?.endpoints?.update || state?.storeUrl || '/portal/clubs';
+            const method = existing ? 'PUT' : 'POST';
 
-            if (id) {
-                const item = d.clubs.find((x) => x.id === id);
-                if (item) {
-                    item.name = name;
-                    item.slug = slug || item.slug;
-                    item.description = form.elements.description.value.trim();
-                    item.council = form.elements.council.value;
-                    item.status = form.elements.status.value;
-                }
-                Store.toast(`${name} updated.`, 'success');
-            } else {
-                const nextNum = String(d.clubs.length + 1).padStart(3, '0');
-                d.clubs.push({
-                    id: `CLB-${nextNum}`,
-                    slug: slug || `club-${nextNum}`,
-                    name,
+            const submitBtn = form.querySelector('button[type="submit"]');
+            if (submitBtn) submitBtn.disabled = true;
+
+            try {
+                const { ok, payload } = await apiRequest(url, method, {
+                    name: form.elements.name.value.trim(),
                     description: form.elements.description.value.trim(),
                     council: form.elements.council.value,
-                    createdAt: new Date().toISOString().slice(0, 10),
                     status: form.elements.status.value,
                 });
-                Store.toast(`${name} created and synced to public club options.`, 'success');
+
+                if (!ok || !payload.club) {
+                    Store.toast(firstValidationMessage(payload, 'Unable to save club. Please check your inputs.'), 'danger');
+                    return;
+                }
+
+                upsertClub(payload.club);
+                closeDialog($('#club-form-dialog'));
+                render();
+                Store.toast(payload.message || 'Club saved.', 'success');
+            } catch {
+                Store.toast('Network error while saving club.', 'danger');
+            } finally {
+                if (submitBtn) submitBtn.disabled = false;
             }
-            Store.saveData(d);
-            closeDialog($('#club-form-dialog'));
-            render();
         });
 
-        $('#btn-confirm-delete-club')?.addEventListener('click', () => {
+        $('#btn-confirm-delete-club')?.addEventListener('click', async () => {
             if (!pendingDeleteId) return;
-            const d = Store.loadData();
-            d.clubs = d.clubs.filter((x) => x.id !== pendingDeleteId);
-            Store.saveData(d);
-            pendingDeleteId = null;
-            closeDialog($('#club-delete-dialog'));
-            render();
-            Store.toast('Club deleted.', 'warning');
+            const item = findClub(pendingDeleteId);
+            if (!item?.endpoints?.destroy) return;
+
+            const confirmBtn = $('#btn-confirm-delete-club');
+            if (confirmBtn) confirmBtn.disabled = true;
+
+            try {
+                const { ok, payload } = await apiRequest(item.endpoints.destroy, 'DELETE');
+                if (!ok) {
+                    Store.toast(firstValidationMessage(payload, 'Unable to delete club.'), 'danger');
+                    return;
+                }
+                if (state) {
+                    state.clubs = state.clubs.filter((x) => x.id !== pendingDeleteId);
+                }
+                pendingDeleteId = null;
+                closeDialog($('#club-delete-dialog'));
+                render();
+                Store.toast(payload.message || 'Club deleted.', 'warning');
+            } catch {
+                Store.toast('Network error while deleting club.', 'danger');
+            } finally {
+                if (confirmBtn) confirmBtn.disabled = false;
+            }
         });
 
         const onClubFilter = () => {
@@ -2743,14 +3093,42 @@
 
 
     /* ======================================================================
-       PAGE: REPORTS & ANALYTICS (Admin Only)
+       PAGE: REPORTS & ANALYTICS (Admin Only — Database-Backed)
        ====================================================================== */
     const initReports = () => {
         let activeTab = 'activity';
+        let state = window.__PORTAL_REPORTS__ || null;
+        let isRefreshing = false;
 
-        const data0 = Store.loadData();
-        $('#rep-activity').innerHTML = `<option value="">All Activities</option>${data0.activities.map((a) => `<option value="${esc(a.id)}">${esc(a.name)}</option>`).join('')}`;
-        $('#rep-club').innerHTML = `<option value="">All Clubs</option>${data0.clubs.map((c) => `<option value="${esc(c.id)}">${esc(c.name)}</option>`).join('')}`;
+        const getReportData = () => {
+            if (state) return state;
+            return {
+                activities: [],
+                clubs: [],
+                participants: [],
+                tickets: { totalPool: 30000, pricePerTicket: 100, councilRanges: [], individualAssignments: [] },
+                refreshUrl: '/portal/reports',
+            };
+        };
+
+        const syncFilterOptions = (data) => {
+            const actSelect = $('#rep-activity');
+            const clubSelect = $('#rep-club');
+            if (actSelect) {
+                const currentAct = actSelect.value;
+                actSelect.innerHTML = `<option value="">All Activities</option>${data.activities.map((a) => `<option value="${esc(a.id)}">${esc(a.name)}</option>`).join('')}`;
+                if (currentAct && data.activities.some((a) => String(a.id) === currentAct)) {
+                    actSelect.value = currentAct;
+                }
+            }
+            if (clubSelect) {
+                const currentClub = clubSelect.value;
+                clubSelect.innerHTML = `<option value="">All Clubs</option>${data.clubs.map((c) => `<option value="${esc(c.id)}">${esc(c.name)}</option>`).join('')}`;
+                if (currentClub && data.clubs.some((c) => String(c.id) === currentClub)) {
+                    clubSelect.value = currentClub;
+                }
+            }
+        };
 
         const getFilteredParticipants = (data) => {
             const from = $('#rep-date-from').value;
@@ -2761,25 +3139,42 @@
             return data.participants.filter((p) => {
                 if (from && p.registeredAt < from) return false;
                 if (to && p.registeredAt > to) return false;
-                if (act && p.activityId !== act) return false;
-                if (club && p.clubId !== club) return false;
+                if (act && String(p.activityId) !== act) return false;
+                if (club && String(p.clubId) !== club) return false;
+                return true;
+            });
+        };
+
+        const getFilteredAssignments = (data) => {
+            const from = $('#rep-date-from').value;
+            const to = $('#rep-date-to').value;
+            const all = data.tickets?.individualAssignments || [];
+
+            return all.filter((t) => {
+                if (from && t.assignedAt && t.assignedAt < from) return false;
+                if (to && t.assignedAt && t.assignedAt > to) return false;
                 return true;
             });
         };
 
         const reportsPager = createPaginator('#rep-table-body', { pageSize: 5 });
 
-        const renderTable = (data, participants) => {
+        const renderTable = (data, participants, assignments) => {
             const head = $('#rep-table-head');
             const body = $('#rep-table-body');
 
             if (activeTab === 'activity') {
                 head.innerHTML = '<tr><th>Activity</th><th>Status</th><th>Total Participants</th><th>Approved</th><th>Pending</th><th>Share</th></tr>';
                 const total = participants.length || 1;
-                reportsPager.render(data.activities, (slice) => {
+                const actFilter = $('#rep-activity').value;
+                const activityRows = actFilter
+                    ? data.activities.filter((a) => String(a.id) === actFilter)
+                    : data.activities;
+
+                reportsPager.render(activityRows, (slice) => {
                     body.innerHTML = slice.length
                         ? slice.map((a) => {
-                            const list = participants.filter((p) => p.activityId === a.id);
+                            const list = participants.filter((p) => String(p.activityId) === String(a.id));
                             const app = list.filter((p) => p.paymentStatus === 'Approved').length;
                             const pen = list.filter((p) => p.paymentStatus === 'Pending').length;
                             return `<tr><td><span class="p-table__primary">${esc(a.name)}</span></td><td>${Store.statusBadge(a.status)}</td><td class="p-table__num">${list.length}</td><td class="p-table__num">${app}</td><td class="p-table__num">${pen}</td><td>${Math.round((list.length / total) * 100)}%</td></tr>`;
@@ -2788,16 +3183,21 @@
                 });
             } else if (activeTab === 'club') {
                 head.innerHTML = '<tr><th>Club</th><th>Assigned Council</th><th>Participants</th><th>Approved</th><th>Pending</th></tr>';
-                reportsPager.render(data.clubs, (slice) => {
+                const clubFilter = $('#rep-club').value;
+                const clubRows = clubFilter
+                    ? data.clubs.filter((c) => String(c.id) === clubFilter)
+                    : data.clubs;
+
+                reportsPager.render(clubRows, (slice) => {
                     body.innerHTML = slice.length
                         ? slice.map((c) => {
-                            const list = participants.filter((p) => p.clubId === c.id);
+                            const list = participants.filter((p) => String(p.clubId) === String(c.id));
                             return `<tr><td><span class="p-table__primary">${esc(c.name)}</span></td><td>${esc(c.council || '—')}</td><td class="p-table__num">${list.length}</td><td class="p-table__num">${list.filter((p) => p.paymentStatus === 'Approved').length}</td><td class="p-table__num">${list.filter((p) => p.paymentStatus === 'Pending').length}</td></tr>`;
                         }).join('')
                         : '<tr><td colspan="5" class="p-table__empty">No club data available.</td></tr>';
                 });
             } else if (activeTab === 'payments') {
-                head.innerHTML = '<tr><th>Status</th><th>Count</th><th>Total Amount (Placeholder)</th><th>Share</th></tr>';
+                head.innerHTML = '<tr><th>Status</th><th>Count</th><th>Total Amount</th><th>Share</th></tr>';
                 const total = participants.length || 1;
                 reportsPager.render(['Approved', 'Pending', 'Rejected'], (slice) => {
                     body.innerHTML = slice.map((st) => {
@@ -2808,7 +3208,7 @@
                 });
             } else {
                 head.innerHTML = '<tr><th>Assignment Ref</th><th>Participant</th><th>Ticket Range</th><th>Qty</th><th>Total Amount</th><th>Payment Status</th><th>Physical Status</th></tr>';
-                reportsPager.render(data.tickets.individualAssignments || [], (slice) => {
+                reportsPager.render(assignments, (slice) => {
                     body.innerHTML = slice.length
                         ? slice.map((t) => `
                             <tr>
@@ -2827,13 +3227,17 @@
         };
 
         const render = () => {
-            const data = Store.loadData();
+            const data = getReportData();
             const list = getFilteredParticipants(data);
+            const filteredAssignments = getFilteredAssignments(data);
             const approved = list.filter((p) => p.paymentStatus === 'Approved');
             const pending = list.filter((p) => p.paymentStatus === 'Pending');
             const rejected = list.filter((p) => p.paymentStatus === 'Rejected');
             const collected = approved.reduce((s, p) => s + Number(p.payment?.amount || 0), 0);
-            const tktStats = Store.computeTicketStats(data, 'admin');
+            const tktStats = Store.computeTicketStats(
+                { tickets: { ...data.tickets, individualAssignments: filteredAssignments } },
+                'admin',
+            );
             const ticketsDist = tktStats.paid;
 
             $('[data-kpi="rep_total"]').textContent = fmt(list.length);
@@ -2853,10 +3257,15 @@
             setRepMeta('rep_pending_meta', pending.length ? 'Awaiting review' : 'All clear');
             setRepMeta('rep_tickets_meta', `${ticketPct}% of pool`);
 
-            // Line chart
+            // Line chart (sort chronologically by full YYYY-MM-DD, label as MM-DD)
             const byDate = {};
-            list.forEach((p) => { const d = p.registeredAt.slice(5); byDate[d] = (byDate[d] || 0) + 1; });
-            const lineItems = Object.entries(byDate).sort(([a], [b]) => a.localeCompare(b)).map(([label, value]) => ({ label, value }));
+            list.forEach((p) => {
+                const d = p.registeredAt || '';
+                if (d) byDate[d] = (byDate[d] || 0) + 1;
+            });
+            const lineItems = Object.entries(byDate)
+                .sort(([a], [b]) => a.localeCompare(b))
+                .map(([dateStr, value]) => ({ label: dateStr.slice(5), value }));
             Charts.renderLineChart($('#rep-line-chart'), lineItems, { ariaLabel: 'Registration trend line chart' });
 
             const peakVal = lineItems.length ? Math.max(...lineItems.map((i) => i.value)) : 0;
@@ -2876,17 +3285,45 @@
             // Activity Bar
             Charts.renderBarChart($('#rep-activity-bar'), data.activities.map((a) => ({
                 label: a.name,
-                value: list.filter((p) => p.activityId === a.id).length,
+                value: list.filter((p) => String(p.activityId) === String(a.id)).length,
             })), { suffix: ' reg.', ariaLabel: 'Activity participation bar chart' });
 
             // Club Horizontal Bars
             Charts.renderHorizontalBars($('#rep-club-bars'), data.clubs.map((c) => ({
                 label: c.name,
-                value: list.filter((p) => p.clubId === c.id).length,
+                value: list.filter((p) => String(p.clubId) === String(c.id)).length,
             })), 'alternate');
 
-            renderTable(data, list);
+            renderTable(data, list, filteredAssignments);
         };
+
+        const refreshReports = async () => {
+            const url = state?.refreshUrl || '/portal/reports';
+            if (isRefreshing) return;
+            isRefreshing = true;
+            try {
+                const response = await fetch(url, {
+                    headers: {
+                        Accept: 'application/json',
+                        'X-Requested-With': 'XMLHttpRequest',
+                    },
+                });
+                if (response.ok) {
+                    const fresh = await response.json();
+                    if (fresh && Array.isArray(fresh.participants)) {
+                        state = fresh;
+                        syncFilterOptions(state);
+                        render();
+                    }
+                }
+            } catch {
+                // Keep existing rendered report data on transient network errors
+            } finally {
+                isRefreshing = false;
+            }
+        };
+
+        syncFilterOptions(getReportData());
 
         $$('[data-rep-tab]').forEach((tab) => {
             tab.addEventListener('click', () => {
@@ -2916,16 +3353,18 @@
 
         $('#btn-print-report')?.addEventListener('click', () => window.print());
         $('#btn-export-report')?.addEventListener('click', () => {
-            const data = Store.loadData();
+            const data = getReportData();
             const list = getFilteredParticipants(data);
-            const actMap = Object.fromEntries(data.activities.map((a) => [a.id, a.name]));
-            const clubMap = Object.fromEntries(data.clubs.map((c) => [c.id, c.name]));
             Store.downloadCsv(
                 'lions-event-report.csv',
-                ['Registration ID', 'Full Name', 'Activity', 'Club', 'Payment Status', 'Amount', 'Registration Date'],
-                list.map((p) => [p.id, p.fullName, actMap[p.activityId] || p.activityId, clubMap[p.clubId] || p.clubId, p.paymentStatus, p.payment?.amount || 0, p.registeredAt]),
+                ['Registration ID', 'Full Name', 'Activity', 'Club', 'Payment Status', 'Amount', 'Attendance Status', 'Registration Date'],
+                list.map((p) => [p.id, p.fullName, p.activityName, p.clubName, p.paymentStatus, p.payment?.amount || 0, p.attendanceStatus || 'Not Yet Attended', p.registeredAt]),
             );
             Store.toast('Report exported to CSV.', 'success');
+        });
+
+        document.addEventListener('visibilitychange', () => {
+            if (!document.hidden) refreshReports();
         });
 
         render();
@@ -2940,6 +3379,31 @@
         const isAdmin = session.role === 'admin';
         const councilName = session.council || 'District Council A';
         const actorLabel = `${session.name} (${isAdmin ? 'Admin' : 'Council'})`;
+        let serverTickets = window.__PORTAL_TICKETS__ || null;
+        const csrfToken = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '';
+
+        const loadTicketsData = () => (serverTickets ? { tickets: serverTickets } : Store.loadData());
+        const ticketApi = async (url, method, body = null) => {
+            const response = await fetch(url, {
+                method,
+                headers: {
+                    Accept: 'application/json',
+                    'Content-Type': 'application/json',
+                    'X-CSRF-TOKEN': csrfToken,
+                    'X-Requested-With': 'XMLHttpRequest',
+                },
+                body: body ? JSON.stringify(body) : null,
+            });
+            const payload = await response.json().catch(() => ({}));
+            return { ok: response.ok, status: response.status, payload };
+        };
+        const firstTicketError = (payload, fallback) => {
+            if (payload?.errors) {
+                const first = Object.values(payload.errors)[0];
+                if (Array.isArray(first) && first[0]) return first[0];
+            }
+            return payload?.message || fallback;
+        };
 
         const assignmentsPager = createPaginator('#tickets-tbody', { pageSize: 5 });
         const councilsPager = createPaginator('#tickets-councils-tbody', { pageSize: 5 });
@@ -3093,7 +3557,7 @@
         };
 
         const render = () => {
-            const data = Store.loadData();
+            const data = loadTicketsData();
             const stats = Store.computeTicketStats(data, session.role, councilName);
             syncCouncilFilterOptions(data);
 
@@ -3230,23 +3694,25 @@
                         : '<tr><td colspan="8" class="p-table__empty">No council allocations yet.</td></tr>';
 
                     $$('[data-toggle-ccl-approve]').forEach((btn) => {
-                        btn.addEventListener('click', () => {
-                            const d = Store.loadData();
+                        btn.addEventListener('click', async () => {
+                            const d = loadTicketsData();
                             const row = d.tickets.councilRanges.find((x) => x.id === btn.dataset.toggleCclApprove);
-                            if (!row) return;
-                            row.canApprovePayments = !row.canApprovePayments;
-                            d.tickets.history.unshift({
-                                time: nowStamp(),
-                                action: 'Permission Updated',
-                                target: `${row.council} (${Store.formatTicketRange(row.startNumber, row.endNumber)})`,
-                                quantity: row.endNumber - row.startNumber + 1,
-                                by: actorLabel,
-                                scope: row.council,
-                                notes: row.canApprovePayments ? 'Granted payment approval permission' : 'Revoked payment approval permission',
-                            });
-                            Store.saveData(d);
-                            render();
-                            Store.toast(`${row.council} payment approval ${row.canApprovePayments ? 'granted' : 'revoked'}.`, 'success');
+                            if (!row?.endpoints?.toggleApproval) return;
+                            btn.disabled = true;
+                            try {
+                                const { ok, payload } = await ticketApi(row.endpoints.toggleApproval, 'PATCH');
+                                if (!ok) {
+                                    Store.toast(firstTicketError(payload, 'Unable to update council permission.'), 'danger');
+                                    return;
+                                }
+                                if (payload.tickets) serverTickets = payload.tickets;
+                                render();
+                                Store.toast(payload.message || 'Council permission updated.', 'success');
+                            } catch {
+                                Store.toast('Network error while updating council permission.', 'danger');
+                            } finally {
+                                btn.disabled = false;
+                            }
                         });
                     });
                 });
@@ -3446,9 +3912,8 @@
             openDialog($('#allocate-council-dialog'));
         });
 
-        $('#allocate-council-form')?.addEventListener('submit', (e) => {
+        $('#allocate-council-form')?.addEventListener('submit', async (e) => {
             e.preventDefault();
-            const data = Store.loadData();
             const form = e.target;
             const council = form.elements.council.value.trim();
             const start = parseInt(form.elements.startNumber.value, 10);
@@ -3467,46 +3932,37 @@
                 err.hidden = false;
                 return;
             }
-            const cclConflict = (data.tickets.councilRanges || []).find((r) => Store.rangesOverlap(start, end, r.startNumber, r.endNumber));
-            if (cclConflict) {
-                err.textContent = `Range overlaps ${cclConflict.council} (${Store.formatTicketRange(cclConflict.startNumber, cclConflict.endNumber)}).`;
-                err.hidden = false;
-                return;
-            }
-            const directConflict = (data.tickets.individualAssignments || []).find(
-                (a) => a.assignmentStatus === 'Assigned' && Store.rangesOverlap(start, end, a.startNumber, a.endNumber),
-            );
-            if (directConflict) {
-                err.textContent = `Range overlaps active assignment ${directConflict.id} (${Store.formatTicketRange(directConflict.startNumber, directConflict.endNumber)}).`;
-                err.hidden = false;
-                return;
-            }
 
-            const qty = end - start + 1;
-            const id = `CCL-2026-${String((data.tickets.councilRanges.length || 0) + 1).padStart(2, '0')}`;
-            data.tickets.councilRanges.push({
-                id,
-                council,
-                startNumber: start,
-                endNumber: end,
-                canApprovePayments,
-                allocatedBy: actorLabel,
-                allocatedAt: todayStamp(),
-                notes: notes || `Allocated ${Store.formatTicketRange(start, end)} to ${council}`,
-            });
-            data.tickets.history.unshift({
-                time: nowStamp(),
-                action: 'Council Range Allocated',
-                target: `${council} (${Store.formatTicketRange(start, end)})`,
-                quantity: qty,
-                by: actorLabel,
-                scope: council,
-                notes: notes || 'New council allocation',
-            });
-            Store.saveData(data);
-            closeDialog($('#allocate-council-dialog'));
-            render();
-            Store.toast(`Allocated ${fmt(qty)} tickets (${Store.formatTicketRange(start, end)}) to ${council}.`, 'success');
+            const submitBtn = form.querySelector('button[type="submit"]');
+            if (submitBtn) submitBtn.disabled = true;
+            err.hidden = true;
+
+            try {
+                const url = serverTickets?.endpoints?.storeAllocation || '/portal/tickets/council-allocations';
+                const { ok, payload } = await ticketApi(url, 'POST', {
+                    council,
+                    start_number: start,
+                    end_number: end,
+                    can_approve_payments: canApprovePayments,
+                    notes,
+                });
+
+                if (!ok) {
+                    err.textContent = firstTicketError(payload, 'Unable to allocate ticket range.');
+                    err.hidden = false;
+                    return;
+                }
+
+                if (payload.tickets) serverTickets = payload.tickets;
+                closeDialog($('#allocate-council-dialog'));
+                render();
+                Store.toast(payload.message || 'Council allocation saved.', 'success');
+            } catch {
+                err.textContent = 'Network error while saving council allocation.';
+                err.hidden = false;
+            } finally {
+                if (submitBtn) submitBtn.disabled = false;
+            }
         });
 
         // ---- MODAL 2: Individual Ticket Assignment (3 Steps: Inputs → Confirm → Saved Link) ----
@@ -3568,7 +4024,7 @@
         };
 
         $('#btn-open-assign-individual')?.addEventListener('click', () => {
-            const data = Store.loadData();
+            const data = loadTicketsData();
             const stats = Store.computeTicketStats(data, session.role, councilName);
             const form = $('#assign-individual-form');
             form.reset();
@@ -3588,7 +4044,7 @@
         });
 
         $('#btn-ind-review')?.addEventListener('click', () => {
-            const data = Store.loadData();
+            const data = loadTicketsData();
             const form = $('#assign-individual-form');
             const name = form.elements.participantName.value.trim();
             const email = form.elements.email.value.trim();
@@ -3638,9 +4094,8 @@
             $('#ind-step-2').hidden = true;
         });
 
-        $('#assign-individual-form')?.addEventListener('submit', (e) => {
+        $('#assign-individual-form')?.addEventListener('submit', async (e) => {
             e.preventDefault();
-            const data = Store.loadData();
             const form = e.target;
             const name = form.elements.participantName.value.trim();
             const email = form.elements.email.value.trim();
@@ -3649,79 +4104,56 @@
             const end = parseInt(form.elements.endNumber.value, 10);
             const price = parseFloat(form.elements.pricePerTicket.value);
 
-            const check = validateIndividualRange(data, start, end);
-            if (!check.ok) {
+            const submitBtn = form.querySelector('button[type="submit"]');
+            if (submitBtn) submitBtn.disabled = true;
+
+            try {
+                const url = serverTickets?.endpoints?.storeAssignment || '/portal/tickets/assignments';
+                const { ok, payload } = await ticketApi(url, 'POST', {
+                    participant_name: name,
+                    email,
+                    contact_number: contact,
+                    start_number: start,
+                    end_number: end,
+                    price_per_ticket: price,
+                });
+
+                if (!ok || !payload.assignment) {
+                    $('#ind-step-1').hidden = false;
+                    $('#ind-step-2').hidden = true;
+                    $('#ind-error').textContent = firstTicketError(payload, 'Unable to assign ticket range.');
+                    $('#ind-error').hidden = false;
+                    return;
+                }
+
+                if (payload.tickets) serverTickets = payload.tickets;
+                render();
+
+                const record = payload.assignment;
+                lastCreatedAssignmentId = record.id;
+                $('#ind-done-list').innerHTML = `
+                    <div class="detail-row"><dt>Assignment Ref</dt><dd><strong>${esc(record.id)}</strong></dd></div>
+                    <div class="detail-row"><dt>Participant</dt><dd>${esc(record.participantName)} (${esc(record.email)})</dd></div>
+                    <div class="detail-row"><dt>Ticket Range</dt><dd><strong>${esc(Store.formatTicketRange(record.startNumber, record.endNumber))}</strong> (${fmt(record.quantity)} tickets)</dd></div>
+                    <div class="detail-row"><dt>Total Amount</dt><dd><strong>${Store.formatCurrency(record.totalAmount)}</strong></dd></div>
+                `;
+                $('#ind-done-url').textContent = paymentPathFor(record);
+                $('#btn-ind-open-link').href = paymentPathFor(record);
+                $('#ind-step-2').hidden = true;
+                $('#ind-step-3').hidden = false;
+                Store.toast(payload.message || `Assigned ${fmt(record.quantity)} tickets to ${record.participantName}.`, 'success');
+            } catch {
                 $('#ind-step-1').hidden = false;
                 $('#ind-step-2').hidden = true;
-                $('#ind-error').textContent = check.error;
+                $('#ind-error').textContent = 'Network error while saving ticket assignment.';
                 $('#ind-error').hidden = false;
-                return;
+            } finally {
+                if (submitBtn) submitBtn.disabled = false;
             }
-
-            const qty = end - start + 1;
-            const total = qty * price;
-            const nextSeq = (data.tickets.individualAssignments.length || 0) + 1;
-            const id = `ASN-2026-${String(nextSeq).padStart(3, '0')}`;
-            const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, '').slice(0, 10) || 'holder';
-            const paymentToken = `pay-${id.toLowerCase()}-${slug}-${Math.random().toString(36).slice(2, 6)}`;
-
-            const record = {
-                id,
-                paymentToken,
-                participantName: name,
-                email,
-                contactNumber: contact,
-                startNumber: start,
-                endNumber: end,
-                quantity: qty,
-                pricePerTicket: price,
-                totalAmount: total,
-                council: check.council,
-                assignedBy: actorLabel,
-                assignedByRole: session.role,
-                assignedAt: todayStamp(),
-                assignmentStatus: 'Assigned',
-                paymentStatus: 'Unpaid',
-                paymentProof: null,
-                paymentReviewedBy: null,
-                paymentReviewedAt: null,
-                rejectionReason: null,
-                digitalTicketStatus: 'Not Generated',
-                digitalGeneratedAt: null,
-                physicalStatus: 'Not Yet Released',
-                physicalReleasedQty: 0,
-                physicalReleases: [],
-            };
-
-            data.tickets.individualAssignments.unshift(record);
-            data.tickets.history.unshift({
-                time: nowStamp(),
-                action: 'Individual Tickets Assigned',
-                target: `${name} (${Store.formatTicketRange(start, end)})`,
-                quantity: qty,
-                by: actorLabel,
-                scope: check.council || 'admin',
-                notes: `Ref ${id} · Total ${Store.formatCurrency(total)} · Payment link prepared`,
-            });
-            Store.saveData(data);
-            render();
-
-            lastCreatedAssignmentId = id;
-            $('#ind-done-list').innerHTML = `
-                <div class="detail-row"><dt>Assignment Ref</dt><dd><strong>${esc(id)}</strong></dd></div>
-                <div class="detail-row"><dt>Participant</dt><dd>${esc(name)} (${esc(email)})</dd></div>
-                <div class="detail-row"><dt>Ticket Range</dt><dd><strong>${esc(Store.formatTicketRange(start, end))}</strong> (${fmt(qty)} tickets)</dd></div>
-                <div class="detail-row"><dt>Total Amount</dt><dd><strong>${Store.formatCurrency(total)}</strong></dd></div>
-            `;
-            $('#ind-done-url').textContent = paymentPathFor(record);
-            $('#btn-ind-open-link').href = paymentPathFor(record);
-            $('#ind-step-2').hidden = true;
-            $('#ind-step-3').hidden = false;
-            Store.toast(`Assigned ${fmt(qty)} tickets to ${name}. Payment link ready (UI prototype).`, 'success');
         });
 
         $('#btn-ind-copy-link')?.addEventListener('click', () => {
-            const data = Store.loadData();
+            const data = loadTicketsData();
             const asn = data.tickets.individualAssignments.find((a) => a.id === lastCreatedAssignmentId);
             if (asn) copyToClipboard(paymentUrlFor(asn));
         });
@@ -3734,7 +4166,7 @@
 
         // ---- MODAL 3: Simplified Assignment Details (One Primary Status + Dedicated Physical Section) ----
         const openDetailModal = (id) => {
-            const data = Store.loadData();
+            const data = loadTicketsData();
             const asn = getScopedAssignment(data, id);
             if (!asn) return;
             activeDetailId = id;
@@ -3807,7 +4239,7 @@
         };
 
         $('#btn-asndet-copy')?.addEventListener('click', () => {
-            const data = Store.loadData();
+            const data = loadTicketsData();
             const asn = getScopedAssignment(data, activeDetailId);
             if (asn) copyToClipboard(paymentUrlFor(asn));
         });
@@ -3838,47 +4270,33 @@
         });
 
         // ---- PAYMENT VERIFICATION (Approve, Reject, Proof Lightbox) ----
-        const approveTicketPayment = (id) => {
-            const data = Store.loadData();
-            const stats = Store.computeTicketStats(data, session.role, councilName);
-            if (!isAdmin && !stats.canApprovePayments) {
-                Store.toast('Your Council does not have payment approval permission.', 'danger');
-                return;
-            }
+        const approveTicketPayment = async (id) => {
+            const data = loadTicketsData();
             const asn = getScopedAssignment(data, id);
-            if (!asn || asn.assignmentStatus !== 'Assigned') return;
-            if (asn.paymentStatus === 'Paid') {
-                Store.toast('Payment is already approved. Duplicate digital tickets are not generated.', 'warning');
-                return;
+            if (!asn?.endpoints?.approve) return;
+
+            try {
+                const { ok, payload } = await ticketApi(asn.endpoints.approve, 'POST');
+                if (!ok) {
+                    Store.toast(firstTicketError(payload, 'Unable to approve payment.'), 'danger');
+                    return;
+                }
+                if (payload.tickets) serverTickets = payload.tickets;
+                render();
+                Store.toast(payload.message || 'Payment approved and digital tickets generated.', 'success');
+            } catch {
+                Store.toast('Network error while approving ticket payment.', 'danger');
             }
-
-            const stamp = nowStamp();
-            asn.paymentStatus = 'Paid';
-            asn.paymentReviewedBy = actorLabel;
-            asn.paymentReviewedAt = stamp;
-            asn.rejectionReason = null;
-            asn.digitalTicketStatus = 'Generated';
-            asn.digitalGeneratedAt = stamp;
-
-            data.tickets.history.unshift({
-                time: stamp,
-                action: 'Payment Approved & Digital Tickets Generated',
-                target: `${asn.participantName} (${Store.formatTicketRange(asn.startNumber, asn.endNumber)})`,
-                quantity: asn.quantity,
-                by: actorLabel,
-                scope: asn.council || 'admin',
-                notes: `${fmt(asn.quantity)} official digital tickets unlocked; confirmation email prepared (UI prototype)`,
-            });
-            Store.saveData(data);
-            render();
-            Store.toast(`Payment approved for ${asn.participantName}. ${fmt(asn.quantity)} digital tickets are now ready (UI prototype).`, 'success');
         };
 
         const openProofModal = (id) => {
-            const data = Store.loadData();
+            const data = loadTicketsData();
             const stats = Store.computeTicketStats(data, session.role, councilName);
             const asn = getScopedAssignment(data, id);
             if (!asn || !asn.paymentProof) return;
+            if (asn.paymentProof.isPdf && asn.paymentProof.imageUrl) {
+                window.open(asn.paymentProof.imageUrl, '_blank', 'noopener');
+            }
             activeProofId = id;
 
             $('#tkt-proof-title').textContent = `Payment Proof — ${asn.participantName}`;
@@ -3910,39 +4328,32 @@
             openDialog($('#reject-payment-dialog'));
         };
 
-        $('#reject-payment-form')?.addEventListener('submit', (e) => {
+        $('#reject-payment-form')?.addEventListener('submit', async (e) => {
             e.preventDefault();
-            const data = Store.loadData();
-            const stats = Store.computeTicketStats(data, session.role, councilName);
-            if (!isAdmin && !stats.canApprovePayments) {
-                Store.toast('Your Council does not have payment rejection permission.', 'danger');
-                return;
-            }
+            const data = loadTicketsData();
             const id = e.target.elements.id.value;
             const reason = e.target.elements.reason.value.trim();
             const asn = getScopedAssignment(data, id);
-            if (!asn || !reason) return;
+            if (!asn?.endpoints?.reject || !reason) return;
 
-            const stamp = nowStamp();
-            asn.paymentStatus = 'Rejected';
-            asn.paymentReviewedBy = actorLabel;
-            asn.paymentReviewedAt = stamp;
-            asn.rejectionReason = reason;
-            // Important business rule: keep assignmentStatus = 'Assigned' so tickets remain reserved!
+            const submitBtn = e.target.querySelector('button[type="submit"]');
+            if (submitBtn) submitBtn.disabled = true;
 
-            data.tickets.history.unshift({
-                time: stamp,
-                action: 'Payment Rejected',
-                target: `${asn.participantName} (${Store.formatTicketRange(asn.startNumber, asn.endNumber)})`,
-                quantity: asn.quantity,
-                by: actorLabel,
-                scope: asn.council || 'admin',
-                notes: `${reason} (Tickets remain reserved for re-upload)`,
-            });
-            Store.saveData(data);
-            closeDialog($('#reject-payment-dialog'));
-            render();
-            Store.toast(`Payment rejected for ${asn.participantName}. Tickets remain reserved for re-submission.`, 'warning');
+            try {
+                const { ok, payload } = await ticketApi(asn.endpoints.reject, 'POST', { reason });
+                if (!ok) {
+                    Store.toast(firstTicketError(payload, 'Unable to reject payment.'), 'danger');
+                    return;
+                }
+                if (payload.tickets) serverTickets = payload.tickets;
+                closeDialog($('#reject-payment-dialog'));
+                render();
+                Store.toast(payload.message || 'Payment rejected. Tickets remain reserved.', 'warning');
+            } catch {
+                Store.toast('Network error while rejecting ticket payment.', 'danger');
+            } finally {
+                if (submitBtn) submitBtn.disabled = false;
+            }
         });
 
         // ---- MODAL 6: Digital Tickets (Official Physical-Style Ticket + Perforated Stub) ----
@@ -4049,7 +4460,7 @@
         };
 
         const openDigitalModal = (id) => {
-            const data = Store.loadData();
+            const data = loadTicketsData();
             const asn = getScopedAssignment(data, id);
             if (!asn || asn.paymentStatus !== 'Paid') {
                 Store.toast('Official digital tickets are only generated after payment is approved.', 'warning');
@@ -4068,7 +4479,7 @@
         };
 
         $('#btn-dig-jump')?.addEventListener('click', () => {
-            const data = Store.loadData();
+            const data = loadTicketsData();
             const asn = getScopedAssignment(data, activeDigitalId);
             if (!asn) return;
             const target = parseInt($('#dig-jump-input').value, 10);
@@ -4082,7 +4493,7 @@
         });
 
         $('#btn-dig-download-one')?.addEventListener('click', () => {
-            const data = Store.loadData();
+            const data = loadTicketsData();
             const asn = getScopedAssignment(data, activeDigitalId);
             if (!asn || !activeDigitalTicketNo) return;
             const formattedNo = Store.formatTicketNo(activeDigitalTicketNo);
@@ -4209,7 +4620,7 @@
         });
 
         $('#btn-dig-print')?.addEventListener('click', () => {
-            const data = Store.loadData();
+            const data = loadTicketsData();
             const asn = getScopedAssignment(data, activeDigitalId);
             if (!asn) return;
             const maxPrint = Math.min(asn.quantity, 20);
@@ -4274,7 +4685,7 @@
         });
 
         $('#btn-dig-download-all')?.addEventListener('click', () => {
-            const data = Store.loadData();
+            const data = loadTicketsData();
             const asn = getScopedAssignment(data, activeDigitalId);
             if (!asn) return;
             const rows = [];
@@ -4310,7 +4721,7 @@
         $('#phys-end')?.addEventListener('input', updatePhysCalc);
 
         const openPhysicalModal = (id) => {
-            const data = Store.loadData();
+            const data = loadTicketsData();
             const asn = getScopedAssignment(data, id);
             if (!asn || asn.paymentStatus !== 'Paid') {
                 Store.toast('Physical tickets can only be released for Paid assignments.', 'warning');
@@ -4361,13 +4772,13 @@
             openDialog($('#physical-release-dialog'));
         };
 
-        $('#physical-release-form')?.addEventListener('submit', (e) => {
+        $('#physical-release-form')?.addEventListener('submit', async (e) => {
             e.preventDefault();
-            const data = Store.loadData();
+            const data = loadTicketsData();
             const form = e.target;
             const asn = getScopedAssignment(data, form.elements.id.value);
             const err = $('#phys-error');
-            if (!asn || asn.paymentStatus !== 'Paid') {
+            if (!asn?.endpoints?.physical || asn.paymentStatus !== 'Paid') {
                 err.textContent = 'Only paid tickets can be physically released.';
                 err.hidden = false;
                 return;
@@ -4378,56 +4789,39 @@
             const releaseDate = (form.elements.releaseDate.value || todayStamp()).trim();
             const notes = form.elements.notes.value.trim();
 
-            if (Number.isNaN(start) || Number.isNaN(end) || start > end || start < asn.startNumber || end > asn.endNumber) {
-                err.textContent = `Release range must be within ${Store.formatTicketRange(asn.startNumber, asn.endNumber)} (Start ≤ End).`;
-                err.hidden = false;
-                return;
-            }
-            const overlap = (asn.physicalReleases || []).find((r) => Store.rangesOverlap(start, end, r.startNumber, r.endNumber));
-            if (overlap) {
-                err.textContent = `Tickets ${Store.formatTicketRange(overlap.startNumber, overlap.endNumber)} were already released.`;
-                err.hidden = false;
-                return;
-            }
-            const batchQty = end - start + 1;
-            const newTotalReleased = Number(asn.physicalReleasedQty || 0) + batchQty;
-            if (newTotalReleased > asn.quantity) {
-                err.textContent = `Cannot release more than ${fmt(asn.quantity)} paid tickets.`;
-                err.hidden = false;
-                return;
-            }
+            const submitBtn = form.querySelector('button[type="submit"]');
+            if (submitBtn) submitBtn.disabled = true;
+            err.hidden = true;
 
-            const stamp = nowStamp();
-            asn.physicalReleases = asn.physicalReleases || [];
-            asn.physicalReleases.push({
-                startNumber: start,
-                endNumber: end,
-                quantity: batchQty,
-                releasedAt: releaseDate,
-                releasedBy: actorLabel,
-                notes: notes || 'Physical tickets handed over',
-            });
-            asn.physicalReleasedQty = newTotalReleased;
-            asn.physicalStatus = newTotalReleased >= asn.quantity ? 'Released' : 'Partially Released';
+            try {
+                const { ok, payload } = await ticketApi(asn.endpoints.physical, 'POST', {
+                    start_number: start,
+                    end_number: end,
+                    release_date: releaseDate,
+                    notes,
+                });
 
-            data.tickets.history.unshift({
-                time: stamp,
-                action: asn.physicalStatus === 'Released' ? 'Physical Distribution (Full)' : 'Physical Distribution (Partial)',
-                target: `${asn.participantName} (${Store.formatTicketRange(start, end)})`,
-                quantity: batchQty,
-                by: actorLabel,
-                scope: asn.council || 'admin',
-                notes: `${notes || 'Physical handover recorded'} · Release date ${releaseDate} (${fmt(newTotalReleased)}/${fmt(asn.quantity)} released)`,
-            });
-            Store.saveData(data);
-            closeDialog($('#physical-release-dialog'));
-            render();
-            Store.toast(`Recorded physical distribution of ${fmt(batchQty)} tickets (${Store.formatTicketRange(start, end)}).`, 'success');
+                if (!ok) {
+                    err.textContent = firstTicketError(payload, 'Unable to record physical distribution.');
+                    err.hidden = false;
+                    return;
+                }
+
+                if (payload.tickets) serverTickets = payload.tickets;
+                closeDialog($('#physical-release-dialog'));
+                render();
+                Store.toast(payload.message || 'Physical distribution recorded.', 'success');
+            } catch {
+                err.textContent = 'Network error while recording physical distribution.';
+                err.hidden = false;
+            } finally {
+                if (submitBtn) submitBtn.disabled = false;
+            }
         });
 
         // ---- MODAL 8: Email Preview & Resend ----
         const openEmailModal = (id) => {
-            const data = Store.loadData();
+            const data = loadTicketsData();
             const asn = getScopedAssignment(data, id);
             if (!asn) return;
             activeEmailId = id;
@@ -4484,31 +4878,28 @@
             openDialog($('#ticket-email-preview-dialog'));
         };
 
-        $('#btn-tkt-resend-email')?.addEventListener('click', () => {
-            const data = Store.loadData();
+        $('#btn-tkt-resend-email')?.addEventListener('click', async () => {
+            const data = loadTicketsData();
             const asn = getScopedAssignment(data, activeEmailId);
-            if (!asn) return;
-            if (asn.paymentStatus === 'Paid') {
-                asn.digitalTicketStatus = 'Delivered';
+            if (!asn?.endpoints?.resendEmail) return;
+            const btn = $('#btn-tkt-resend-email');
+            if (btn) btn.disabled = true;
+            try {
+                const { ok, payload } = await ticketApi(asn.endpoints.resendEmail, 'POST');
+                if (payload.tickets) serverTickets = payload.tickets;
+                closeDialog($('#ticket-email-preview-dialog'));
+                render();
+                Store.toast(payload.message || (ok ? 'Email resent.' : 'Failed to resend email.'), ok ? 'success' : 'danger');
+            } catch {
+                Store.toast('Network error while resending email.', 'danger');
+            } finally {
+                if (btn) btn.disabled = false;
             }
-            data.tickets.history.unshift({
-                time: nowStamp(),
-                action: 'Email Resend Prepared (UI Prototype)',
-                target: `${asn.participantName} (${Store.formatTicketRange(asn.startNumber, asn.endNumber)})`,
-                quantity: asn.quantity,
-                by: actorLabel,
-                scope: asn.council || 'admin',
-                notes: 'Reused existing ticket numbers without creating duplicates (no live SMTP email sent)',
-            });
-            Store.saveData(data);
-            closeDialog($('#ticket-email-preview-dialog'));
-            render();
-            Store.toast(`Email resend prepared for ${asn.email} (UI prototype — no live email sent).`, 'success');
         });
 
         // ---- MODAL 9: Cancel Assignment Confirmation ----
         const openCancelModal = (id) => {
-            const data = Store.loadData();
+            const data = loadTicketsData();
             const asn = getScopedAssignment(data, id);
             if (!asn) return;
             activeCancelId = id;
@@ -4516,24 +4907,27 @@
             openDialog($('#cancel-assignment-dialog'));
         };
 
-        $('#btn-confirm-cancel-asn')?.addEventListener('click', () => {
-            const data = Store.loadData();
+        $('#btn-confirm-cancel-asn')?.addEventListener('click', async () => {
+            const data = loadTicketsData();
             const asn = getScopedAssignment(data, activeCancelId);
-            if (!asn || asn.paymentStatus === 'Paid') return;
-            asn.assignmentStatus = 'Cancelled';
-            data.tickets.history.unshift({
-                time: nowStamp(),
-                action: 'Assignment Cancelled',
-                target: `${asn.participantName} (${Store.formatTicketRange(asn.startNumber, asn.endNumber)})`,
-                quantity: asn.quantity,
-                by: actorLabel,
-                scope: asn.council || 'admin',
-                notes: `Ref ${asn.id} cancelled; ticket numbers returned to available inventory`,
-            });
-            Store.saveData(data);
-            closeDialog($('#cancel-assignment-dialog'));
-            render();
-            Store.toast(`Assignment ${asn.id} cancelled and tickets released back to inventory.`, 'warning');
+            if (!asn?.endpoints?.cancel || asn.paymentStatus === 'Paid') return;
+            const btn = $('#btn-confirm-cancel-asn');
+            if (btn) btn.disabled = true;
+            try {
+                const { ok, payload } = await ticketApi(asn.endpoints.cancel, 'POST');
+                if (!ok) {
+                    Store.toast(firstTicketError(payload, 'Unable to cancel assignment.'), 'danger');
+                    return;
+                }
+                if (payload.tickets) serverTickets = payload.tickets;
+                closeDialog($('#cancel-assignment-dialog'));
+                render();
+                Store.toast(payload.message || `Assignment ${asn.id} cancelled.`, 'warning');
+            } catch {
+                Store.toast('Network error while cancelling assignment.', 'danger');
+            } finally {
+                if (btn) btn.disabled = false;
+            }
         });
 
         render();
@@ -4568,7 +4962,7 @@
         return;
     }
 
-    const session = Store.getSession() || Store.DEMO_ACCOUNTS.admin;
+    const session = window.__PORTAL_USER__ || Store.getSession() || Store.DEMO_ACCOUNTS.admin;
     const chrome = initShell(session);
 
     // Do not run Admin-only module controllers if blocked for Council
@@ -4580,6 +4974,8 @@
         dashboard: () => initDashboard(session),
         scanner: () => initScanner(session),
         participants: () => initParticipants(chrome),
+        'participants-approved': () => initParticipants(chrome),
+        'participants-verification': () => initParticipants(chrome),
         activities: () => initActivities(),
         'activity-attendance': () => initActivityAttendance(),
         clubs: () => initClubs(session),

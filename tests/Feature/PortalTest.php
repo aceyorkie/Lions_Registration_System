@@ -2,10 +2,15 @@
 
 namespace Tests\Feature;
 
+use App\Models\Activity;
+use App\Models\User;
+use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
 class PortalTest extends TestCase
 {
+    use RefreshDatabase;
+
     public function test_landing_page_includes_subtle_staff_portal_entry_link(): void
     {
         $response = $this->get(route('home'));
@@ -31,10 +36,11 @@ class PortalTest extends TestCase
 
     public function test_all_portal_module_routes_render_successfully(): void
     {
+        $admin = User::factory()->admin()->create();
         $routes = [
-            'portal.dashboard' => 'Dashboard Overview',
             'portal.scanner' => 'QR Code Scanner',
-            'portal.participants' => 'Participants Management',
+            'portal.participants' => 'Approved Participants',
+            'portal.participants.verification' => 'Payment Verification',
             'portal.activities' => 'Activities Management',
             'portal.clubs' => 'Club Management',
             'portal.reports' => 'Reports & Analytics',
@@ -43,7 +49,8 @@ class PortalTest extends TestCase
         ];
 
         foreach ($routes as $routeName => $expectedTitle) {
-            $this->get(route($routeName))
+            $this->actingAs($admin)
+                ->get(route($routeName))
                 ->assertOk()
                 ->assertSee($expectedTitle)
                 ->assertSee('images/lions-logo.png', false);
@@ -52,6 +59,7 @@ class PortalTest extends TestCase
 
     public function test_admin_only_modules_include_direct_url_access_guard(): void
     {
+        $council = User::factory()->council()->create();
         $adminOnlyRoutes = [
             'portal.scanner',
             'portal.participants',
@@ -61,25 +69,32 @@ class PortalTest extends TestCase
         ];
 
         foreach ($adminOnlyRoutes as $routeName) {
-            $this->get(route($routeName))
-                ->assertOk()
-                ->assertSee('data-admin-only="true"', false)
+            $this->actingAs($council)
+                ->get(route($routeName))
+                ->assertForbidden()
                 ->assertSee('Access restricted to Administrators');
         }
     }
 
     public function test_shared_modules_are_accessible_to_both_roles(): void
     {
-        foreach (['portal.dashboard', 'portal.clubs', 'portal.tickets'] as $routeName) {
-            $this->get(route($routeName))
-                ->assertOk()
-                ->assertSee('data-admin-only="false"', false);
+        $admin = User::factory()->admin()->create();
+        $council = User::factory()->council()->create();
+
+        foreach ([$admin, $council] as $user) {
+            foreach (['portal.clubs', 'portal.tickets'] as $routeName) {
+                $this->actingAs($user)
+                    ->get(route($routeName))
+                    ->assertOk()
+                    ->assertSee('data-admin-only="false"', false);
+            }
         }
     }
 
     public function test_qr_scanner_renders_activity_based_checkin_and_live_camera_controls(): void
     {
-        $response = $this->get(route('portal.scanner'));
+        $admin = User::factory()->admin()->create();
+        $response = $this->actingAs($admin)->get(route('portal.scanner'));
 
         $response->assertOk()
             ->assertSee('id="scanner-overview-view"', false)
@@ -102,9 +117,15 @@ class PortalTest extends TestCase
 
     public function test_participants_page_includes_qr_and_email_confirmation_controls(): void
     {
-        $response = $this->get(route('portal.participants'));
+        $admin = User::factory()->admin()->create();
+        $approvedPage = $this->actingAs($admin)->get(route('portal.participants'));
 
-        $response->assertOk()
+        $approvedPage->assertOk()
+            ->assertSee('data-sidebar-group-toggle="participants"', false)
+            ->assertSee('Approved Participants')
+            ->assertSee('Payment Verification')
+            ->assertSee('id="part-panel-approved"', false)
+            ->assertDontSee('id="part-panel-verification"', false)
             ->assertSee('QR Code')
             ->assertSee('Email')
             ->assertSee('View QR Code')
@@ -113,6 +134,14 @@ class PortalTest extends TestCase
             ->assertSee('Download PNG')
             ->assertSee('id="qr-code-dialog"', false)
             ->assertSee('id="email-preview-dialog"', false);
+
+        $verificationPage = $this->actingAs($admin)->get(route('portal.participants.verification'));
+
+        $verificationPage->assertOk()
+            ->assertSee('Payment Verification')
+            ->assertSee('id="part-panel-verification"', false)
+            ->assertDontSee('id="part-panel-approved"', false)
+            ->assertSee('Payment Proof');
     }
 
     public function test_confirmation_email_blade_template_renders_required_details(): void
@@ -140,7 +169,8 @@ class PortalTest extends TestCase
 
     public function test_tickets_management_renders_raffle_inventory_tabs_and_modals(): void
     {
-        $response = $this->get(route('portal.tickets'));
+        $admin = User::factory()->admin()->create();
+        $response = $this->actingAs($admin)->get(route('portal.tickets'));
 
         $response->assertOk()
             ->assertSee('000001–030000')
@@ -206,11 +236,21 @@ class PortalTest extends TestCase
 
     public function test_activity_attendance_monitoring_page_renders_with_print_and_table(): void
     {
-        $response = $this->get(route('portal.activities.attendance', ['activity' => 'ACT-001']));
+        $admin = User::factory()->admin()->create();
+        Activity::factory()->create([
+            'code' => 'ACT-001',
+            'name' => 'Medical Mission',
+            'venue' => 'Venue A - Main Hall',
+        ]);
+
+        $response = $this->actingAs($admin)->get(route('portal.activities.attendance', ['activity' => 'ACT-001']));
 
         $response->assertOk()
             ->assertSee('Attendance Monitoring')
+            ->assertSee('Medical Mission')
+            ->assertSee('Venue A - Main Hall')
             ->assertSee('Total Participants')
+            ->assertDontSee('Attendance Rate')
             ->assertSee('Print Attendance')
             ->assertSee('Back to Activities')
             ->assertSee('id="att-mon-tbody"', false)

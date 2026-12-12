@@ -8,6 +8,7 @@
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="csrf-token" content="{{ csrf_token() }}">
     <meta name="theme-color" content="#00338D">
     <title>Ticket Payment · {{ config('event.name') }}</title>
     <link rel="icon" type="image/png" href="{{ asset('images/lions-logo.png') }}">
@@ -110,13 +111,13 @@
                             <p>Your ticket payment has been verified and your digital tickets are ready.</p>
                             <dl class="detail-list" id="tpay-paid-summary" style="width:100%; margin-top:12px;"></dl>
                             <div style="display:flex; gap:10px; flex-wrap:wrap; margin-top:14px;">
-                                <button type="button" class="p-btn p-btn--primary" id="tpay-btn-preview-ticket">
+                                <a href="{{ $pdfDownloadUrl }}" class="p-btn p-btn--primary" id="tpay-btn-download-pdf">
+                                    <x-icon name="download" :size="16" />
+                                    Download Digital Tickets (PDF)
+                                </a>
+                                <button type="button" class="p-btn p-btn--ghost" id="tpay-btn-preview-ticket">
                                     <x-icon name="ticket" :size="16" />
                                     Preview Sample Digital Ticket
-                                </button>
-                                <button type="button" class="p-btn p-btn--ghost" id="tpay-btn-download-manifest">
-                                    <x-icon name="download" :size="16" />
-                                    Download Ticket List (CSV)
                                 </button>
                             </div>
                         </div>
@@ -180,7 +181,7 @@
                                 Submit Payment Proof
                             </button>
                             <p class="p-help" style="text-align:center;">
-                                UI prototype notice: Proof submission updates browser demo state for review in the Admin/Council portal.
+                                Your proof of payment will be stored securely for verification by the Lions Club organizers.
                             </p>
                         </form>
                     </div>
@@ -210,6 +211,16 @@
 
     <div class="p-toasts" id="portal-toasts" aria-live="polite"></div>
 
+    @php
+        $ticketPaymentConfig = [
+            'assignment' => $assignmentPayload,
+            'submitUrl' => $submitUrl,
+            'pdfDownloadUrl' => $pdfDownloadUrl,
+        ];
+    @endphp
+    <script>
+        window.__TICKET_PAYMENT__ = @json($ticketPaymentConfig);
+    </script>
     <script src="{{ asset('js/portal-store.js') }}?v={{ file_exists(public_path('js/portal-store.js')) ? filemtime(public_path('js/portal-store.js')) : time() }}"></script>
     <script src="{{ asset('js/ticket-payment.js') }}?v={{ file_exists(public_path('js/ticket-payment.js')) ? filemtime(public_path('js/ticket-payment.js')) : time() }}"></script>
 </body>

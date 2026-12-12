@@ -1,6 +1,6 @@
 /**
  * Public Ticket Payment Page (/ticket-payment/{reference})
- * Shows ONLY the matching participant's assignment (no account required).
+ * Shows ONLY the matching participant's assignment from the database (no account required).
  */
 (() => {
     'use strict';
@@ -12,13 +12,15 @@
     const esc = Store.escapeHtml;
     const fmt = Store.formatNumber;
 
-    const ref = (document.body.dataset.paymentRef || '').trim();
+    const serverConfig = window.__TICKET_PAYMENT__ || {};
+    const csrfToken = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '';
     const maxMb = Number(document.body.dataset.maxUploadMb) || 5;
     const maxBytes = maxMb * 1024 * 1024;
     const allowedExt = ['jpg', 'jpeg', 'png', 'pdf'];
 
+    let currentAssignment = serverConfig.assignment || null;
     let selectedFile = null;
-    let selectedDataUrl = null;
+    let isSubmitting = false;
 
     // Dialog close handlers
     document.querySelectorAll('dialog').forEach((d) => {
@@ -26,17 +28,8 @@
         d.querySelectorAll('[data-close-dialog]').forEach((b) => b.addEventListener('click', () => d.close()));
     });
 
-    const findAssignment = (data) => {
-        const list = data.tickets?.individualAssignments || [];
-        const needle = ref.toLowerCase();
-        return list.find(
-            (a) => (a.paymentToken && a.paymentToken.toLowerCase() === needle) || a.id.toLowerCase() === needle,
-        );
-    };
-
     const renderPage = () => {
-        const data = Store.loadData();
-        const item = findAssignment(data);
+        const item = currentAssignment;
 
         if (!item || item.assignmentStatus === 'Cancelled') {
             $('#tpay-not-found').hidden = false;
@@ -64,7 +57,7 @@
             <div class="detail-row"><dt>Starting Ticket Number</dt><dd class="p-table__id">${Store.formatTicketNo(item.startNumber)}</dd></div>
             <div class="detail-row"><dt>Ending Ticket Number</dt><dd class="p-table__id">${Store.formatTicketNo(item.endNumber)}</dd></div>
             <div class="detail-row"><dt>Total Ticket Quantity</dt><dd>${fmt(item.quantity)} tickets</dd></div>
-            <div class="detail-row"><dt>Price Per Ticket</dt><dd>${Store.formatCurrency(item.pricePerTicket)} <span class="p-help">(placeholder)</span></dd></div>
+            <div class="detail-row"><dt>Price Per Ticket</dt><dd>${Store.formatCurrency(item.pricePerTicket)}</dd></div>
             <div class="detail-row"><dt>Total Amount Due</dt><dd style="font-size:17px; color:var(--blue-700);">${Store.formatCurrency(item.totalAmount)}</dd></div>
         `;
 
@@ -127,7 +120,6 @@
         }
         errEl.hidden = true;
         selectedFile = file;
-        selectedDataUrl = null;
         $('#tpay-file-name').textContent = file.name;
         $('#tpay-file-size').textContent = `${ext.toUpperCase()} · ${(file.size / 1024).toFixed(1)} KB`;
         dropzone.hidden = true;
@@ -138,10 +130,6 @@
             reader.onload = () => {
                 thumb.src = reader.result;
                 thumb.hidden = false;
-                // Keep small preview image for browser demo store
-                if (file.size <= 350 * 1024) {
-                    selectedDataUrl = reader.result;
-                }
             };
             reader.readAsDataURL(file);
         } else {
@@ -158,14 +146,15 @@
 
     $('#tpay-file-remove')?.addEventListener('click', () => {
         selectedFile = null;
-        selectedDataUrl = null;
         fileInput.value = '';
         preview.hidden = true;
         dropzone.hidden = false;
     });
 
-    $('#tpay-upload-form')?.addEventListener('submit', (e) => {
+    $('#tpay-upload-form')?.addEventListener('submit', async (e) => {
         e.preventDefault();
+        if (isSubmitting || !currentAssignment) return;
+
         const refNo = ($('#tpay-ref-no').value || '').trim();
         if (!refNo) {
             errEl.textContent = 'Please enter your transaction reference number.';
@@ -179,44 +168,68 @@
             return;
         }
 
-        const data = Store.loadData();
-        const item = findAssignment(data);
-        if (!item || item.paymentStatus === 'Paid' || item.paymentStatus === 'Payment Submitted') {
-            renderPage();
-            return;
-        }
+        isSubmitting = true;
+        const submitBtn = $('#tpay-submit-btn');
+        if (submitBtn) submitBtn.disabled = true;
+        errEl.hidden = true;
 
-        const now = new Date().toISOString().slice(0, 16).replace('T', ' ');
-        item.paymentStatus = 'Payment Submitted';
-        item.rejectionReason = null;
-        item.paymentProof = {
-            fileName: selectedFile.name,
-            submittedAt: now,
-            method: $('#tpay-method').value,
-            reference: refNo,
-            imageUrl: selectedDataUrl,
-        };
-        data.tickets.history.unshift({
-            time: now,
-            action: 'Payment Submitted',
-            target: `${item.participantName} (${Store.formatTicketRange(item.startNumber, item.endNumber)})`,
-            quantity: item.quantity,
-            by: 'Participant (Payment Link)',
-            scope: item.council || 'admin',
-            notes: `Uploaded ${selectedFile.name} · Ref ${refNo}`,
-        });
-        Store.saveData(data);
-        Store.toast('Payment proof submitted! Status is now Pending Verification.', 'success');
-        renderPage();
+        try {
+            const formData = new FormData();
+            formData.append('method', $('#tpay-method').value);
+            formData.append('reference', refNo);
+            formData.append('payment_proof', selectedFile, selectedFile.name);
+
+            const response = await fetch(serverConfig.submitUrl || window.location.pathname, {
+                method: 'POST',
+                headers: {
+                    Accept: 'application/json',
+                    'X-CSRF-TOKEN': csrfToken,
+                    'X-Requested-With': 'XMLHttpRequest',
+                },
+                body: formData,
+            });
+            const payload = await response.json().catch(() => ({}));
+
+            if (!response.ok || !payload.assignment) {
+                const msg = payload?.errors
+                    ? Object.values(payload.errors).flat()[0]
+                    : (payload?.message || 'Unable to submit payment proof. Please try again.');
+                errEl.textContent = msg;
+                errEl.hidden = false;
+                return;
+            }
+
+            currentAssignment = payload.assignment;
+            Store.toast(payload.message || 'Payment proof submitted! Status is now Pending Verification.', 'success');
+            renderPage();
+        } catch {
+            errEl.textContent = 'Network error while uploading proof of payment. Please try again.';
+            errEl.hidden = false;
+        } finally {
+            isSubmitting = false;
+            if (submitBtn) submitBtn.disabled = false;
+        }
     });
 
+    const renderQrDataUrl = (text, cellSize = 4) => {
+        if (typeof window.qrcode !== 'function') return '';
+        try {
+            const qr = window.qrcode(0, 'M');
+            qr.addData(String(text));
+            qr.make();
+            return qr.createDataURL(cellSize, 2);
+        } catch {
+            return '';
+        }
+    };
+
     $('#tpay-btn-preview-ticket')?.addEventListener('click', () => {
-        const data = Store.loadData();
-        const item = findAssignment(data);
+        const item = currentAssignment;
         if (!item || item.paymentStatus !== 'Paid') return;
         const firstNo = item.startNumber;
         const formattedNo = Store.formatTicketNo(firstNo);
         const code = Store.ticketVerificationCode(item.id, firstNo);
+        const qrUrl = renderQrDataUrl(`${code}|${item.id}|${formattedNo}`, 4);
         $('#tpay-ticket-card-wrap').innerHTML = `
             <div class="digital-ticket">
                 <div class="digital-ticket__main">
@@ -247,6 +260,7 @@
                 </div>
                 <div class="digital-ticket__stub">
                     <span class="digital-ticket__stub-title">Official Entry Stub</span>
+                    ${qrUrl ? `<div class="digital-ticket__qr"><img src="${qrUrl}" alt="QR for ticket #${esc(formattedNo)}"></div>` : ''}
                     <strong class="digital-ticket__stub-no">#${esc(formattedNo)}</strong>
                     <code>${esc(code)}</code>
                     <span class="digital-ticket__stub-foot">Digital &amp; physical copy represent one official entry</span>
@@ -256,18 +270,17 @@
         $('#tpay-ticket-dialog').showModal();
     });
 
-    $('#tpay-btn-download-manifest')?.addEventListener('click', () => {
-        const data = Store.loadData();
-        const item = findAssignment(data);
-        if (!item || item.paymentStatus !== 'Paid') return;
-        const rows = [];
-        const limit = Math.min(item.quantity, 10000);
-        for (let i = 0; i < limit; i++) {
-            const no = item.startNumber + i;
-            rows.push([Store.formatTicketNo(no), item.participantName, item.id, Store.ticketVerificationCode(item.id, no), 'Paid']);
+    $('#tpay-btn-download-pdf')?.addEventListener('click', (e) => {
+        const item = currentAssignment;
+        if (!item || item.paymentStatus !== 'Paid') {
+            e.preventDefault();
+            return;
         }
-        Store.downloadCsv(`${item.id}-digital-tickets.csv`, ['Ticket Number', 'Ticket Holder', 'Assignment Reference', 'Verification Code', 'Status'], rows);
-        Store.toast(`Downloaded ${fmt(rows.length)} digital ticket entries.`, 'success');
+        const pdfUrl = serverConfig.pdfDownloadUrl;
+        if (pdfUrl) {
+            e.currentTarget.setAttribute('href', pdfUrl);
+        }
+        Store.toast(`Preparing printable PDF for ${fmt(item.quantity)} digital ticket(s)...`, 'success');
     });
 
     renderPage();

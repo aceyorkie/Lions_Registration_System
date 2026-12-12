@@ -7,12 +7,12 @@ return [
     'tagline' => 'Serve together. Make an impact.',
 
     'headline' => [
-        'before' => 'Join the',
-        'highlight' => 'Lions Club',
-        'after' => 'District Event',
+        'before' => 'Lions Club International District 301-E',
+        'highlight' => '4th District Convention',
+        'after' => 'and Cabinet Meeting',
     ],
 
-    'intro' => 'This is placeholder introductory text for the upcoming Lions Club event. Official details will be shared soon. Register early to reserve your spot and stay updated.',
+    'intro' => 'A special gathering of Lions leaders and members for fellowship, organizational updates, and continued commitment to serving communities.',
 
     /*
     | Key event facts. Replace "To be announced" with official values.

@@ -10,7 +10,7 @@
     <link href="https://fonts.bunny.net/css?family=plus-jakarta-sans:400,500,600,700,800&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="{{ asset('css/portal.css') }}?v={{ file_exists(public_path('css/portal.css')) ? filemtime(public_path('css/portal.css')) : time() }}">
 </head>
-<body class="auth-body" data-page="login" data-dashboard-url="{{ route('portal.clubs') }}">
+<body class="auth-body" data-page="login">
     <main class="auth-shell">
         <div class="auth-topbar">
             <a href="{{ route('home') }}" class="auth-back">
@@ -66,12 +66,13 @@
                     <p>Enter your credentials to access the management dashboard.</p>
                 </header>
 
-                <div class="p-alert p-alert--danger" id="login-error" role="alert" hidden>
+                <div class="p-alert p-alert--danger" id="login-error" role="alert" @if (! $errors->any()) hidden @endif>
                     <x-icon name="alert-circle" :size="18" />
-                    <span data-login-error-text>Invalid email or password.</span>
+                    <span data-login-error-text>{{ $errors->first() ?: 'Invalid email or password.' }}</span>
                 </div>
 
-                <form class="p-form" id="portal-login-form" novalidate>
+                <form method="POST" action="{{ route('portal.login.store') }}" class="p-form" id="portal-login-form" novalidate>
+                    @csrf
                     <div class="p-field">
                         <label for="login-email" class="p-label">Email Address</label>
                         <div class="p-input-wrap p-input-wrap--icon">
@@ -82,6 +83,7 @@
                                 type="email"
                                 class="p-input"
                                 placeholder="name@lionsclub.org"
+                                value="{{ old('email') }}"
                                 autocomplete="username"
                                 required
                             >
@@ -110,7 +112,7 @@
 
                     <div class="auth-row">
                         <label class="p-check">
-                            <input type="checkbox" name="remember" checked>
+                            <input type="checkbox" name="remember" value="1" @checked(old('remember', true))>
                             <span>Remember me</span>
                         </label>
                         <button type="button" class="p-link-btn" data-open-dialog="forgot-password-dialog">Forgot Password?</button>
@@ -122,32 +124,34 @@
                     </button>
                 </form>
 
-                {{-- Demo accounts helper (strictly outside the login form — no role dropdown) --}}
-                <div class="auth-demo">
-                    <div class="auth-demo__head">
-                        <x-icon name="info" :size="15" />
-                        <span>Demo Accounts (Front-End Preview Only)</span>
+                @if (app()->isLocal())
+                    {{-- Development sample accounts helper (strictly outside the login form — no role dropdown) --}}
+                    <div class="auth-demo">
+                        <div class="auth-demo__head">
+                            <x-icon name="info" :size="15" />
+                            <span>Sample Accounts (Development Only)</span>
+                        </div>
+                        <p class="auth-demo__hint">Click an account to fill credentials. Role and access are verified on the server.</p>
+                        <div class="auth-demo__grid">
+                            <button type="button" class="auth-demo__card" data-fill-demo="admin" data-demo-email="admin@lionsclub.org" data-demo-password="password123">
+                                <div class="auth-demo__top">
+                                    <span class="p-badge p-badge--blue">Admin</span>
+                                    <span class="auth-demo__tag">Full Access</span>
+                                </div>
+                                <strong>admin@lionsclub.org</strong>
+                                <span>Password: <code>password123</code></span>
+                            </button>
+                            <button type="button" class="auth-demo__card" data-fill-demo="council" data-demo-email="council.a@lionsclub.org" data-demo-password="password123">
+                                <div class="auth-demo__top">
+                                    <span class="p-badge p-badge--yellow">Council</span>
+                                    <span class="auth-demo__tag">Clubs &amp; Tickets</span>
+                                </div>
+                                <strong>council.a@lionsclub.org</strong>
+                                <span>Password: <code>password123</code></span>
+                            </button>
+                        </div>
                     </div>
-                    <p class="auth-demo__hint">Click an account to fill credentials. Access is determined automatically by the email address.</p>
-                    <div class="auth-demo__grid">
-                        <button type="button" class="auth-demo__card" data-fill-demo="admin">
-                            <div class="auth-demo__top">
-                                <span class="p-badge p-badge--blue">Admin</span>
-                                <span class="auth-demo__tag">Full Access</span>
-                            </div>
-                            <strong>admin@lionsclub.org</strong>
-                            <span>Password: <code>admin123</code></span>
-                        </button>
-                        <button type="button" class="auth-demo__card" data-fill-demo="council">
-                            <div class="auth-demo__top">
-                                <span class="p-badge p-badge--yellow">Council</span>
-                                <span class="auth-demo__tag">Clubs &amp; Tickets</span>
-                            </div>
-                            <strong>council@lionsclub.org</strong>
-                            <span>Password: <code>council123</code></span>
-                        </button>
-                    </div>
-                </div>
+                @endif
             </div>
         </section>
     </main>

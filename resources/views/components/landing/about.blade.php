@@ -1,3 +1,8 @@
+@props([
+    'activities' => collect(),
+    'clubs' => collect(),
+])
+
 @php
     $about = config('event.about');
     $details = config('event.details');
@@ -54,13 +59,13 @@
 
                 <div class="mini-card mini-card--badge">
                     <span class="mini-card__badge-icon"><x-icon name="users" :size="16" /></span>
-                    <span>{{ count(config('event.clubs')) }} clubs</span>
+                    <span>{{ $clubs->count() }} {{ Str::plural('club', $clubs->count()) }}</span>
                 </div>
 
                 <div class="mini-card mini-card--stat">
                     <span class="mini-card__stat-icon"><x-icon name="sparkles" :size="16" /></span>
                     <div>
-                        <p class="mini-card__title">{{ count(config('event.activities')) }} activities</p>
+                        <p class="mini-card__title">{{ $activities->count() }} {{ Str::plural('activity', $activities->count()) }}</p>
                         <p class="mini-card__muted">Choose one when registering</p>
                     </div>
                 </div>

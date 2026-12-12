@@ -19,6 +19,15 @@
     $club = data_get($participant ?? [], 'club', 'Club A');
     $reference = data_get($participant ?? [], 'reference', 'LC-2026-001');
     $qrToken = data_get($participant ?? [], 'qr_token', 'LCQR-0000-0000-0000');
+
+    $logoPath = public_path('images/lions-logo.png');
+    $logoSrc = (isset($message) && is_file($logoPath))
+        ? $message->embed($logoPath)
+        : asset('images/lions-logo.png');
+
+    $resolvedQrSrc = (isset($message) && ! empty($qrPngBinary))
+        ? $message->embedData($qrPngBinary, $reference.'-qr-inline.png', 'image/png')
+        : ($qrImageSrc ?? '');
 @endphp
 <!DOCTYPE html>
 <html lang="en">
@@ -35,7 +44,7 @@
                     {{-- Header --}}
                     <tr>
                         <td style="background:linear-gradient(135deg,#001f5c 0%,#00338d 65%,#1e63d6 100%);padding:30px 28px;text-align:center;">
-                            <img src="{{ asset('images/lions-logo.png') }}" alt="Lions Clubs International" width="60" height="60" style="display:block;margin:0 auto 12px;border:0;">
+                            <img src="{{ $logoSrc }}" alt="Lions Clubs International" width="60" height="60" style="display:block;margin:0 auto 12px;border:0;">
                             <div style="display:inline-block;padding:4px 12px;border-radius:999px;background-color:rgba(255,199,44,0.2);color:#ffd45c;font-size:11px;font-weight:700;letter-spacing:0.06em;text-transform:uppercase;margin-bottom:10px;">
                                 Payment Verified
                             </div>
@@ -101,8 +110,8 @@
                                         <p style="margin:0 0 16px;font-size:12.5px;color:#6e7894;">
                                             Present this QR code at the event venue for check-in scanning and verification.
                                         </p>
-                                        @if (!empty($qrImageSrc))
-                                            <img src="{{ $qrImageSrc }}" alt="Participant Event QR Code" width="196" height="196" style="display:block;margin:0 auto 12px;border:1px solid #e6ecf5;border-radius:12px;padding:8px;background:#ffffff;">
+                                        @if (! empty($resolvedQrSrc))
+                                            <img src="{{ $resolvedQrSrc }}" alt="Participant Event QR Code" width="196" height="196" style="display:block;margin:0 auto 12px;border:1px solid #e6ecf5;border-radius:12px;padding:8px;background-color:#ffffff;">
                                         @endif
                                         <div style="display:inline-block;padding:6px 14px;border-radius:999px;background-color:#f3f7fe;color:#00338d;font-size:12px;font-weight:700;font-family:monospace;">
                                             Token: {{ $qrToken }}

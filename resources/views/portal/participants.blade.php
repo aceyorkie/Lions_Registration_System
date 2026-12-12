@@ -1,5 +1,8 @@
-<x-portal.layout title="Participants Management" subtitle="Review registrations, approve payments, and manage participant QR codes and confirmation emails" page="participants" :admin-only="true">
+<x-portal.layout :title="$pageTitle" :subtitle="$pageSubtitle" :page="$activeNav" :admin-only="true">
     @push('scripts')
+        <script>
+            window.__PORTAL_PARTICIPANTS__ = @json($participantsPayload);
+        </script>
         <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.min.js" defer></script>
     @endpush
 
@@ -16,7 +19,7 @@
         <article class="p-card p-card--flush">
             <div class="p-card__head">
                 <div>
-                    <h2 class="p-card__title">Registered Participants</h2>
+                    <h2 class="p-card__title" id="part-table-heading">{{ $pageTitle }}</h2>
                 </div>
                 <div class="p-card__actions">
                     <button type="button" class="p-btn p-btn--ghost p-btn--sm" id="btn-export-participants">
@@ -85,22 +88,49 @@
                 </div>
             </div>
 
-            <div class="p-table-wrap">
-                <table class="p-table">
-                    <thead>
-                        <tr>
-                            <th>Reg ID</th>
-                            <th>Participant</th>
-                            <th>Activity</th>
-                            <th>Club</th>
-                            <th>Payment</th>
-                            <th>Date</th>
-                            <th>Actions</th>
-                        </tr>
-                    </thead>
-                    <tbody id="participants-tbody"></tbody>
-                </table>
-            </div>
+            @if ($mode === 'approved')
+                {{-- Approved Participants Table --}}
+                <div id="part-panel-approved">
+                    <div class="p-table-wrap">
+                        <table class="p-table">
+                            <thead>
+                                <tr>
+                                    <th>Reg Reference</th>
+                                    <th>Full Name</th>
+                                    <th>Email Address</th>
+                                    <th>Selected Activity</th>
+                                    <th>Club</th>
+                                    <th>Registration Date</th>
+                                    <th>Actions</th>
+                                </tr>
+                            </thead>
+                            <tbody id="approved-participants-tbody"></tbody>
+                        </table>
+                    </div>
+                </div>
+            @else
+                {{-- Payment Verification Table --}}
+                <div id="part-panel-verification">
+                    <div class="p-table-wrap">
+                        <table class="p-table">
+                            <thead>
+                                <tr>
+                                    <th>Reg Reference</th>
+                                    <th>Full Name</th>
+                                    <th>Email Address</th>
+                                    <th>Selected Activity</th>
+                                    <th>Club</th>
+                                    <th>Payment Proof</th>
+                                    <th>Submission Date</th>
+                                    <th>Payment Status</th>
+                                    <th>Actions</th>
+                                </tr>
+                            </thead>
+                            <tbody id="verification-participants-tbody"></tbody>
+                        </table>
+                    </div>
+                </div>
+            @endif
         </article>
     </div>
 
@@ -176,13 +206,19 @@
                         </div>
                     </div>
 
-                    <button type="button" class="proof-card__stage" data-view-proof-trigger aria-label="Enlarge proof of payment">
+                    <button type="button" class="proof-card__stage" data-view-proof-trigger aria-label="Enlarge proof of payment" id="review-proof-stage">
                         <img src="" alt="Uploaded proof of payment receipt" id="review-proof-img">
                         <span class="proof-card__zoom-hint">
                             <x-icon name="zoom-in" :size="14" />
                             Click to enlarge receipt
                         </span>
                     </button>
+                    <div class="proof-card__stage" id="review-proof-pdf-stage" hidden style="flex-direction:column; gap:12px; padding:32px; cursor:default;">
+                        <x-icon name="file-text" :size="40" />
+                        <strong id="review-proof-pdf-name" style="color:var(--ink);">receipt.pdf</strong>
+                        <p class="p-help">PDF payment proof uploaded. Open in a new tab or download to inspect.</p>
+                        <a href="#" target="_blank" rel="noopener" class="p-btn p-btn--primary p-btn--sm" id="btn-open-proof-pdf">Open PDF Receipt</a>
+                    </div>
                 </div>
             </div>
 
@@ -323,7 +359,7 @@
             <div class="p-banner p-banner--yellow" style="margin-bottom:16px; padding:10px 14px;">
                 <div class="p-banner__left">
                     <x-icon name="info" :size="16" />
-                    <span style="font-size:12.5px;"><strong>UI Prototype Preview:</strong> No live SMTP email is sent in this frontend-only phase. Template ready at <code>resources/views/emails/registration-confirmed.blade.php</code>.</span>
+                    <span style="font-size:12.5px;"><strong>Live Email Template:</strong> Sent via Laravel Mail using <code>resources/views/emails/registration-confirmed.blade.php</code> with the participant's unique QR code attached.</span>
                 </div>
             </div>
 

@@ -1,7 +1,8 @@
+@props(['clubs' => collect()])
+
 @php
     $headline = config('event.headline');
     $details = config('event.details');
-    $clubs = config('event.clubs');
 @endphp
 
 <section class="hero" id="top" aria-labelledby="hero-title">
@@ -18,13 +19,14 @@
         </span>
 
         <h1 class="hero__title" id="hero-title">
-            {{ $headline['before'] }}
-            <span class="hero__title-highlight">
+            <span class="hero__title-sub">
                 <img src="{{ asset('images/lions-logo.png') }}" alt="" class="hero__title-logo" width="56" height="56">
+                {{ $headline['before'] }}
+            </span>
+            <span class="hero__title-highlight">
                 <span class="text-gradient">{{ $headline['highlight'] }}</span>
             </span>
-            <br class="hero__break">
-            {{ $headline['after'] }}
+            <span class="hero__title-sub-2">{{ $headline['after'] }}</span>
         </h1>
 
         <p class="hero__intro">{{ config('event.intro') }}</p>
@@ -58,23 +60,25 @@
         </div>
     </div>
 
-    {{-- Participating clubs strip (placeholder names). --}}
-    <div class="clubs-strip">
-        <div class="container clubs-strip__inner">
-            <p class="clubs-strip__label">Participating<br>clubs</p>
+    {{-- Participating clubs strip --}}
+    @if ($clubs->isNotEmpty())
+        <div class="clubs-strip">
+            <div class="container clubs-strip__inner">
+                <p class="clubs-strip__label">Participating<br>clubs</p>
 
-            <div class="clubs-strip__marquee">
-                @foreach ([false, true] as $isCopy)
-                    <ul class="clubs-strip__list" @if ($isCopy) aria-hidden="true" @endif>
-                        @foreach ($clubs as $club)
-                            <li class="clubs-strip__item">
-                                <img src="{{ asset('images/lions-logo.png') }}" alt="" width="22" height="22">
-                                {{ $club['name'] }}
-                            </li>
-                        @endforeach
-                    </ul>
-                @endforeach
+                <div class="clubs-strip__marquee">
+                    @foreach ([false, true] as $isCopy)
+                        <ul class="clubs-strip__list" @if ($isCopy) aria-hidden="true" @endif>
+                            @foreach ($clubs as $club)
+                                <li class="clubs-strip__item">
+                                    <img src="{{ asset('images/lions-logo.png') }}" alt="" width="22" height="22">
+                                    {{ $club->name }}
+                                </li>
+                            @endforeach
+                        </ul>
+                    @endforeach
+                </div>
             </div>
         </div>
-    </div>
+    @endif
 </section>

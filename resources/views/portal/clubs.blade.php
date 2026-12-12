@@ -1,4 +1,10 @@
 <x-portal.layout title="Club Management" subtitle="Manage Lions Clubs, status, and participating members" page="clubs" :admin-only="false">
+    @push('scripts')
+        <script>
+            window.__PORTAL_CLUBS__ = @json($clubsPayload);
+        </script>
+    @endpush
+
     <div class="p-stack">
         {{-- Clubs Table Card --}}
         <article class="p-card p-card--flush">

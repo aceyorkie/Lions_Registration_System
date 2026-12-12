@@ -10,6 +10,8 @@
     $quantity = data_get($assignment ?? [], 'quantity', 1000);
     $totalAmount = data_get($assignment ?? [], 'totalAmount', '₱100,000');
     $paymentUrl = data_get($assignment ?? [], 'paymentUrl', url('/ticket-payment/sample'));
+    $logoPath = public_path('images/lions-logo.png');
+    $logoSrc = (isset($message) && is_file($logoPath)) ? $message->embed($logoPath) : asset('images/lions-logo.png');
 @endphp
 <!DOCTYPE html>
 <html lang="en">
@@ -22,7 +24,7 @@
     <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:600px;margin:0 auto;background:#ffffff;border-radius:18px;overflow:hidden;border:1px solid #e6ecf5;">
         <tr>
             <td style="background:linear-gradient(135deg,#001f5c,#00338d,#1e63d6);padding:28px;text-align:center;color:#ffffff;">
-                <img src="{{ asset('images/lions-logo.png') }}" alt="Lions Club" width="54" height="54" style="display:block;margin:0 auto 10px;">
+                <img src="{{ $logoSrc }}" alt="Lions Club" width="54" height="54" style="display:block;margin:0 auto 10px;">
                 <h1 style="margin:0;font-size:21px;font-weight:800;">Your Tickets Have Been Assigned</h1>
                 <p style="margin:6px 0 0;font-size:13.5px;color:rgba(255,255,255,0.85);">{{ $eventName }}</p>
             </td>

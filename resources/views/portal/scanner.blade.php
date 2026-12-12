@@ -1,5 +1,8 @@
 <x-portal.layout title="QR Code Scanner" subtitle="Activity-based participant verification and venue attendance check-in" page="scanner" :admin-only="true">
     @push('scripts')
+        <script>
+            window.__PORTAL_SCANNER__ = @json($scannerPayload);
+        </script>
         <script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.min.js" defer></script>
     @endpush
 
@@ -317,18 +320,18 @@
                             <x-icon name="qr-code" :size="28" />
                         </span>
                         <strong>Awaiting Participant QR Code</strong>
-                        <p>Scan a QR code or enter a Registration ID below.</p>
+                        <p>Scan an official participant QR code using the camera or verify a QR token below.</p>
                     </div>
 
-                    {{-- Manual Registration ID Search --}}
+                    {{-- Official QR Token Fallback Verification --}}
                     <form id="scanner-manual-form" class="scanner-manual">
-                        <label for="scanner-ref-input" class="p-label">Manual Registration ID Search</label>
+                        <label for="scanner-ref-input" class="p-label">Official QR Code Token Verification</label>
                         <div class="scanner-manual__row">
                             <input
                                 id="scanner-ref-input"
                                 type="text"
                                 class="p-input"
-                                placeholder="e.g. LC-2026-001, QR token, or full name"
+                                placeholder="e.g. LCQR-4A9F-82B1-C7D3"
                                 autocomplete="off"
                             >
                             <button type="submit" class="p-btn p-btn--ghost">

@@ -1,5 +1,8 @@
 <x-portal.layout title="Tickets Management" subtitle="Manage tickets, assignments, payments, digital tickets, and physical release" page="tickets" :admin-only="false">
     @push('scripts')
+        <script>
+            window.__PORTAL_TICKETS__ = @json($ticketsPayload);
+        </script>
         <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.min.js" defer></script>
     @endpush
 

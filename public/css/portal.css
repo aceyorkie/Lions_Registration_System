@@ -292,6 +292,82 @@ button.topbar__menu-btn {
     color: var(--blue-900);
 }
 
+.sidebar__link--group {
+    width: 100%;
+    border: 0;
+    background: none;
+    cursor: pointer;
+    text-align: left;
+}
+
+.sidebar__link--group.is-parent-active {
+    background: var(--blue-50);
+    color: var(--blue-700);
+}
+
+.sidebar__chevron {
+    flex-shrink: 0;
+    transition: transform 0.2s ease;
+}
+
+.sidebar__group.is-open .sidebar__chevron {
+    transform: rotate(180deg);
+}
+
+.sidebar__submenu {
+    display: grid;
+    gap: 3px;
+    margin: 5px 0 4px 16px;
+    padding-left: 12px;
+    border-left: 2px solid var(--border);
+}
+
+.sidebar__submenu[hidden] {
+    display: none;
+}
+
+.sidebar__sublink {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 9px 12px;
+    border-radius: 11px;
+    font-size: 13.5px;
+    font-weight: 600;
+    color: var(--muted);
+    transition: background-color 0.2s, color 0.2s, box-shadow 0.2s;
+}
+
+.sidebar__sublink:hover {
+    background: var(--blue-50);
+    color: var(--blue-700);
+}
+
+.sidebar__sublink.is-active {
+    background: linear-gradient(95deg, var(--blue-700) 0%, var(--blue-500) 100%);
+    color: var(--white);
+    box-shadow: 0 8px 18px -10px rgba(0, 51, 141, 0.7);
+}
+
+.sidebar__sublink.is-active .sidebar__badge {
+    background: var(--yellow-500);
+    color: var(--blue-900);
+}
+
+.sidebar__subdot {
+    width: 6px;
+    height: 6px;
+    border-radius: 999px;
+    background: currentColor;
+    opacity: 0.45;
+    flex-shrink: 0;
+}
+
+.sidebar__sublink.is-active .sidebar__subdot {
+    opacity: 1;
+    background: var(--yellow-500);
+}
+
 .sidebar__foot {
     margin-top: 14px;
     padding-top: 14px;
@@ -1605,6 +1681,38 @@ html[data-portal-role="council"] .role-dot {
     background: var(--surface);
     border: 1px solid var(--border);
     border-radius: 13px;
+}
+
+.part-tabs-bar {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 12px;
+}
+
+.p-tab__count {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 22px;
+    height: 20px;
+    padding: 0 7px;
+    margin-left: 6px;
+    border-radius: 999px;
+    font-size: 11.5px;
+    font-weight: 700;
+    background: rgba(0, 51, 141, 0.1);
+    color: var(--primary);
+}
+
+.p-tab__count--amber {
+    background: rgba(217, 119, 6, 0.14);
+    color: #b45309;
+}
+
+.p-tab.is-active .p-tab__count {
+    background: rgba(255, 255, 255, 0.22);
+    color: currentColor;
 }
 
 .p-tab {

@@ -1,4 +1,10 @@
 <x-portal.layout title="Attendance Monitoring" subtitle="View registered participants, check-in status, and print official attendance sheets" page="activity-attendance" :admin-only="true">
+    @push('scripts')
+        <script>
+            window.__PORTAL_ACTIVITY_ATTENDANCE__ = @json($attendancePayload);
+        </script>
+    @endpush
+
     <div class="p-stack" id="att-mon-root" data-activity-id="{{ $activityId }}">
         {{-- Top Activity Context Bar --}}
         <section class="p-card chk-active-bar" aria-label="Activity Attendance Context">
@@ -6,12 +12,12 @@
                 <div class="chk-active-bar__left">
                     <div class="chk-active-bar__title-wrap">
                         <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
-                            <h2 class="p-card__title" id="att-mon-title" style="font-size:19px;">Activity Attendance</h2>
+                            <h2 class="p-card__title" id="att-mon-title" style="font-size:19px;">{{ $activity->name }} — Attendance Monitoring</h2>
                             <span id="att-mon-status"></span>
                         </div>
                         <div class="chk-active-bar__meta">
-                            <span><x-icon name="map-pin" :size="14" /> <strong id="att-mon-venue">—</strong></span>
-                            <span><x-icon name="clock" :size="14" /> <span id="att-mon-schedule">—</span></span>
+                            <span><x-icon name="map-pin" :size="14" /> <strong id="att-mon-venue">{{ $activity->venue }}</strong></span>
+                            <span><x-icon name="clock" :size="14" /> <span id="att-mon-schedule">{{ $activity->schedule ?? 'Schedule TBA' }}</span></span>
                         </div>
                     </div>
                 </div>
@@ -21,6 +27,10 @@
                         <x-icon name="arrow-left" :size="15" />
                         Back to Activities
                     </a>
+                    <button type="button" class="p-btn p-btn--ghost p-btn--sm" id="btn-refresh-attendance">
+                        <x-icon name="refresh" :size="15" />
+                        Refresh
+                    </button>
                     <button type="button" class="p-btn p-btn--primary p-btn--sm" id="btn-print-attendance">
                         <x-icon name="printer" :size="15" />
                         Print Attendance
@@ -52,6 +62,9 @@
                             <x-icon name="search" :size="16" />
                             <input type="search" id="att-mon-search" placeholder="Search checked-in name, Reg ID, or email…">
                         </div>
+                        <select id="att-mon-filter-club" class="p-select p-select--compact" aria-label="Filter by club">
+                            <option value="">All Clubs</option>
+                        </select>
                     </div>
                 </div>
             </div>
@@ -60,10 +73,10 @@
                 <table class="p-table">
                     <thead>
                         <tr>
-                            <th>Registration ID</th>
-                            <th>Participant</th>
-                            <th>Club</th>
-                            <th>Payment Status</th>
+                            <th>Participant Name</th>
+                            <th>Email Address</th>
+                            <th>Registered Activity</th>
+                            <th>Assigned Venue</th>
                             <th>Attendance Status</th>
                             <th>Check-in Date &amp; Time</th>
                         </tr>

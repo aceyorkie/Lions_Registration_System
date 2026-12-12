@@ -1,4 +1,10 @@
 <x-portal.layout title="Activities Management" subtitle="Manage event activities displayed on the public registration page" page="activities" :admin-only="true">
+    @push('scripts')
+        <script>
+            window.__PORTAL_ACTIVITIES__ = @json($activitiesPayload);
+        </script>
+    @endpush
+
     <div class="p-stack">
         <article class="p-card p-card--flush">
             <div class="p-card__head">
@@ -140,7 +146,7 @@
             <div class="p-dialog__head">
                 <div>
                     <h2 id="act-del-title">Delete Activity</h2>
-                    <p>This action removes the activity from the mock dataset.</p>
+                    <p>This action permanently removes the activity from the database.</p>
                 </div>
                 <button type="button" class="p-icon-btn" aria-label="Close" data-close-dialog>
                     <x-icon name="x" :size="18" />

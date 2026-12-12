@@ -38,7 +38,7 @@
 
         <p class="success__note">
             <x-icon name="info" :size="16" />
-            Front-end demo only — payment verification is performed manually by an Admin and no file is permanently saved yet.
+            Your registration and payment proof have been saved. Once an Admin approves your payment, your confirmation email and unique event QR code will be sent to your email address.
         </p>
 
         <x-button variant="primary" size="lg" class="success__button" data-close-dialog>Done</x-button>

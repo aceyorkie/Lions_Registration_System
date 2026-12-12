@@ -135,6 +135,28 @@
         }
     }
 
+    /* ---------- Activities "See More" toggle (show 4 initially) ---------- */
+    const activitiesToggleBtn = document.querySelector('[data-activities-toggle]');
+    if (activitiesToggleBtn) {
+        const extraCards = [...document.querySelectorAll('[data-activity-extra]')];
+        const toggleLabel = activitiesToggleBtn.querySelector('.btn__label') || activitiesToggleBtn;
+
+        activitiesToggleBtn.addEventListener('click', () => {
+            const expanded = activitiesToggleBtn.getAttribute('aria-expanded') === 'true';
+            const nextExpanded = !expanded;
+
+            extraCards.forEach((card) => {
+                card.hidden = !nextExpanded;
+                if (nextExpanded) {
+                    card.classList.add('is-revealed');
+                }
+            });
+
+            activitiesToggleBtn.setAttribute('aria-expanded', String(nextExpanded));
+            toggleLabel.textContent = nextExpanded ? 'Show Less' : 'See More';
+        });
+    }
+
     /* ---------- Dialogs (native <dialog>) ---------- */
     const openDialog = (dialog) => {
         if (!dialog) {
@@ -432,34 +454,6 @@
         });
     });
 
-    /* Sync active activities & clubs from Phase 2 mock store when present (demo integration). */
-    const PORTAL_DATA_KEY = 'lions_portal_data_v1';
-    try {
-        const rawPortal = localStorage.getItem(PORTAL_DATA_KEY);
-        if (rawPortal) {
-            const portalData = JSON.parse(rawPortal);
-            const actSelect = form.elements.activity;
-            const clubSelect = form.elements.club;
-
-            if (Array.isArray(portalData.activities) && actSelect) {
-                const activeActs = portalData.activities.filter((a) => a.status === 'Active');
-                if (activeActs.length) {
-                    actSelect.innerHTML = '<option value="" disabled selected>Select an activity</option>'
-                        + activeActs.map((a) => `<option value="${a.slug || a.id}">${a.name}</option>`).join('');
-                }
-            }
-            if (Array.isArray(portalData.clubs) && clubSelect) {
-                const activeClubs = portalData.clubs.filter((c) => c.status === 'Active');
-                if (activeClubs.length) {
-                    clubSelect.innerHTML = '<option value="" disabled selected>Select your club</option>'
-                        + activeClubs.map((c) => `<option value="${c.slug || c.id}">${c.name}</option>`).join('');
-                }
-            }
-        }
-    } catch {
-        // Ignore if localStorage is unavailable
-    }
-
     /* ---------- Two-step flow: Details → Payment ---------- */
     const STEP_FIELDS = {
         1: ['full_name', 'email', 'address', 'activity', 'club'],
@@ -570,15 +564,37 @@
         });
     });
 
-    const selectedText = (select) => select.options[select.selectedIndex]?.text ?? '';
-    const makeReference = () => `LC-${Date.now().toString(36).slice(-4).toUpperCase()}${Math.floor(Math.random() * 900 + 100)}`;
-
     const submitButton = form.querySelector('[data-submit-button]');
     const backButtons = [...form.querySelectorAll('[data-step-back]')];
     const successDialog = document.getElementById('success-dialog');
     let isSubmitting = false;
 
-    form.addEventListener('submit', (event) => {
+    const showServerFieldError = (name, message) => {
+        const input = form.elements[name];
+        const wrapper = form.querySelector(`[data-field="${name}"]`);
+        const errorEl = document.getElementById(`${name}-error`);
+        if (wrapper) {
+            wrapper.classList.add('is-invalid');
+            wrapper.classList.remove('is-valid');
+        }
+        if (input) {
+            input.setAttribute('aria-invalid', 'true');
+        }
+        if (errorEl) {
+            errorEl.textContent = message;
+        }
+    };
+
+    const resetSubmittingState = () => {
+        submitButton.disabled = false;
+        backButtons.forEach((btn) => { btn.disabled = false; });
+        submitButton.classList.remove('is-loading');
+        submitButton.removeAttribute('aria-busy');
+        submitButton.querySelector('.btn__label').textContent = 'Submit Registration';
+        isSubmitting = false;
+    };
+
+    form.addEventListener('submit', async (event) => {
         event.preventDefault();
 
         if (isSubmitting) {
@@ -604,7 +620,6 @@
             return;
         }
 
-        // Simulated submission (front-end demo only).
         isSubmitting = true;
         submitButton.disabled = true;
         backButtons.forEach((btn) => { btn.disabled = true; });
@@ -612,52 +627,54 @@
         submitButton.setAttribute('aria-busy', 'true');
         submitButton.querySelector('.btn__label').textContent = 'Submitting…';
 
-        window.setTimeout(() => {
-            const uploadedFileName = selectedProofFile ? selectedProofFile.name : 'receipt-uploaded.png';
-            const summary = {
-                full_name: form.elements.full_name.value.trim(),
-                email: form.elements.email.value.trim(),
-                address: form.elements.address.value.trim(),
-                activity_val: form.elements.activity.value,
-                club_val: form.elements.club.value,
-                activity: selectedText(form.elements.activity),
-                club: selectedText(form.elements.club),
-                payment_proof: uploadedFileName,
-                reference: makeReference(),
-            };
-
-            // Sync newly submitted participant to Phase 2 mock store (UI demo only).
-            try {
-                const rawPortal = localStorage.getItem(PORTAL_DATA_KEY);
-                if (rawPortal) {
-                    const portalData = JSON.parse(rawPortal);
-                    const matchedAct = (portalData.activities || []).find((a) => a.slug === summary.activity_val || a.id === summary.activity_val || a.name === summary.activity);
-                    const matchedClub = (portalData.clubs || []).find((c) => c.slug === summary.club_val || c.id === summary.club_val || c.name === summary.club);
-                    const today = new Date().toISOString().slice(0, 10);
-                    portalData.participants = portalData.participants || [];
-                    portalData.participants.unshift({
-                        id: summary.reference,
-                        fullName: summary.full_name,
-                        email: summary.email,
-                        address: summary.address,
-                        activityId: matchedAct ? matchedAct.id : 'ACT-001',
-                        clubId: matchedClub ? matchedClub.id : 'CLB-001',
-                        paymentStatus: 'Pending',
-                        attendanceStatus: 'Not Checked In',
-                        registeredAt: today,
-                        payment: {
-                            amount: 1500,
-                            method: 'Bank Transfer / QR Code',
-                            reference: `PAY-${summary.reference}`,
-                            submittedAt: `${today} (Web)`,
-                            receiptFile: uploadedFileName,
-                        },
-                    });
-                    localStorage.setItem(PORTAL_DATA_KEY, JSON.stringify(portalData));
-                }
-            } catch {
-                // Ignore demo sync errors
+        try {
+            const formData = new FormData(form);
+            if (selectedProofFile) {
+                formData.set('payment_proof', selectedProofFile, selectedProofFile.name);
             }
+
+            const response = await fetch(form.getAttribute('action') || '/register', {
+                method: 'POST',
+                headers: {
+                    Accept: 'application/json',
+                    'X-Requested-With': 'XMLHttpRequest',
+                },
+                body: formData,
+            });
+
+            const payload = await response.json().catch(() => ({}));
+
+            if (response.status === 422 && payload.errors) {
+                let firstErrorField = null;
+                let hasStep1Error = false;
+
+                Object.entries(payload.errors).forEach(([field, messages]) => {
+                    const msg = Array.isArray(messages) ? messages[0] : String(messages);
+                    showServerFieldError(field, msg);
+                    if (!firstErrorField) {
+                        firstErrorField = field;
+                    }
+                    if (STEP_FIELDS[1].includes(field)) {
+                        hasStep1Error = true;
+                    }
+                });
+
+                resetSubmittingState();
+
+                if (hasStep1Error) {
+                    goToStep(1, { focus: false });
+                }
+                if (firstErrorField) {
+                    focusField(firstErrorField);
+                }
+                return;
+            }
+
+            if (!response.ok || !payload.registration) {
+                throw new Error(payload.message || 'Unable to submit registration right now. Please try again.');
+            }
+
+            const summary = payload.registration;
 
             Object.entries(summary).forEach(([key, value]) => {
                 successDialog.querySelectorAll(`[data-summary="${key}"]`).forEach((el) => {
@@ -665,12 +682,7 @@
                 });
             });
 
-            submitButton.disabled = false;
-            backButtons.forEach((btn) => { btn.disabled = false; });
-            submitButton.classList.remove('is-loading');
-            submitButton.removeAttribute('aria-busy');
-            submitButton.querySelector('.btn__label').textContent = 'Submit Registration';
-            isSubmitting = false;
+            resetSubmittingState();
 
             form.reset();
             clearProofFile(false);
@@ -680,6 +692,10 @@
             goToStep(1, { focus: false, scroll: false });
 
             openDialog(successDialog);
-        }, 900);
+        } catch (error) {
+            resetSubmittingState();
+            showServerFieldError('payment_proof', error.message || 'Submission failed. Please try again.');
+            focusField('payment_proof');
+        }
     });
 })();

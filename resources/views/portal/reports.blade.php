@@ -1,4 +1,10 @@
 <x-portal.layout title="Reports & Analytics" subtitle="Comprehensive event participation, payment collection, and ticket distribution reports" page="reports" :admin-only="true">
+    @push('scripts')
+        <script>
+            window.__PORTAL_REPORTS__ = @json($reportsPayload);
+        </script>
+    @endpush
+
     <div class="p-stack">
         {{-- Report Filters Bar --}}
         <section class="p-card rep-filters-card" aria-label="Report Filters">

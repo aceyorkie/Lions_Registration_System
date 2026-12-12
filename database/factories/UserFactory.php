@@ -2,6 +2,8 @@
 
 namespace Database\Factories;
 
+use App\Enums\UserRole;
+use App\Enums\UserStatus;
 use App\Models\User;
 use Illuminate\Database\Eloquent\Factories\Factory;
 use Illuminate\Support\Facades\Hash;
@@ -29,6 +31,9 @@ class UserFactory extends Factory
             'email' => fake()->unique()->safeEmail(),
             'email_verified_at' => now(),
             'password' => static::$password ??= Hash::make('password'),
+            'role' => UserRole::Council,
+            'status' => UserStatus::Active,
+            'council' => 'District Council A',
             'remember_token' => Str::random(10),
         ];
     }
@@ -38,8 +43,40 @@ class UserFactory extends Factory
      */
     public function unverified(): static
     {
-        return $this->state(fn (array $attributes) => [
+        return $this->state(fn (array $attributes): array => [
             'email_verified_at' => null,
+        ]);
+    }
+
+    /**
+     * Indicate that the user is an Admin.
+     */
+    public function admin(): static
+    {
+        return $this->state(fn (array $attributes): array => [
+            'role' => UserRole::Admin,
+            'council' => null,
+        ]);
+    }
+
+    /**
+     * Indicate that the user is a Council member.
+     */
+    public function council(?string $council = 'District Council A'): static
+    {
+        return $this->state(fn (array $attributes): array => [
+            'role' => UserRole::Council,
+            'council' => $council,
+        ]);
+    }
+
+    /**
+     * Indicate that the user account is inactive.
+     */
+    public function inactive(): static
+    {
+        return $this->state(fn (array $attributes): array => [
+            'status' => UserStatus::Inactive,
         ]);
     }
 }

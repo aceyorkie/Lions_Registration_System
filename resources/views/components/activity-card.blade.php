@@ -1,6 +1,6 @@
 @props(['value', 'name', 'icon', 'number'])
 
-<article class="activity-card">
+<article {{ $attributes->merge(['class' => 'activity-card']) }}>
     <div class="activity-card__top">
         <span class="activity-card__icon"><x-icon :name="$icon" :size="24" /></span>
         <span class="activity-card__number">{{ str_pad($number, 2, '0', STR_PAD_LEFT) }}</span>

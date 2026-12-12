@@ -1,3 +1,8 @@
+@props([
+    'activities' => collect(),
+    'clubs' => collect(),
+])
+
 @php
     $steps = [
         ['title' => 'Fill in your details', 'text' => 'Provide your name, email and complete address.'],
@@ -7,6 +12,14 @@
     ];
     $payment = config('event.payment');
     $maxUploadMb = $payment['max_upload_mb'] ?? 5;
+    $activityOptions = $activities->map(fn ($activity): array => [
+        'value' => (string) $activity->id,
+        'name' => $activity->name,
+    ])->values()->all();
+    $clubOptions = $clubs->map(fn ($club): array => [
+        'value' => (string) $club->id,
+        'name' => $club->name,
+    ])->values()->all();
 @endphp
 
 <section class="section section--tinted register" id="register" aria-labelledby="register-title">
@@ -73,11 +86,13 @@
                 class="form"
                 id="registration-form"
                 method="POST"
+                action="{{ route('registration.store') }}"
                 enctype="multipart/form-data"
                 novalidate
                 data-registration-form
                 data-max-upload-mb="{{ $maxUploadMb }}"
             >
+                @csrf
                 {{-- ================= STEP 1: PARTICIPANT DETAILS ================= --}}
                 <div class="form-step is-active" data-form-step="1" role="group" aria-labelledby="step1-title">
                 <fieldset class="form-section">
@@ -121,7 +136,7 @@
                             label="Selected Activity"
                             placeholder="Select an activity"
                             icon="sparkles"
-                            :options="config('event.activities')"
+                            :options="$activityOptions"
                         />
 
                         <x-form.select
@@ -129,7 +144,7 @@
                             label="Club"
                             placeholder="Select your club"
                             icon="users"
-                            :options="config('event.clubs')"
+                            :options="$clubOptions"
                         />
                     </div>
                     </div>
@@ -311,7 +326,7 @@
                                     </span>
                                 </div>
                                 <p class="upload-preview__meta" data-proof-meta>0 KB</p>
-                                <p class="upload-preview__note">Temporary preview — file is not permanently saved to a server yet.</p>
+                                <p class="upload-preview__note">This receipt will be uploaded securely when you submit your registration.</p>
 
                                 <div class="upload-preview__actions">
                                     <button type="button" class="upload-action" hidden data-proof-view>
