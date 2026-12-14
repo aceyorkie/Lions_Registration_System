@@ -9,6 +9,7 @@ use Illuminate\Mail\Mailables\Attachment;
 use Illuminate\Mail\Mailables\Content;
 use Illuminate\Mail\Mailables\Envelope;
 use Illuminate\Queue\SerializesModels;
+use Illuminate\Support\Facades\URL;
 
 class ParticipantRegistrationConfirmed extends Mailable
 {
@@ -52,6 +53,7 @@ class ParticipantRegistrationConfirmed extends Mailable
                 ],
                 'qrPngBinary' => $this->qrPngBinary,
                 'qrImageSrc' => 'data:image/png;base64,'.base64_encode($this->qrPngBinary),
+                'qrPublicUrl' => URL::signedRoute('registration.qr', ['participant' => $this->participantRecord]),
             ],
         );
     }

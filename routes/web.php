@@ -16,6 +16,9 @@ use Illuminate\Support\Facades\Route;
 
 Route::get('/', [LandingController::class, 'index'])->name('home');
 Route::post('/register', [ParticipantRegistrationController::class, 'store'])->name('registration.store');
+Route::get('/registration-qr/{participant}', [ParticipantRegistrationController::class, 'qrImage'])
+    ->middleware('signed')
+    ->name('registration.qr');
 Route::get('/ticket-payment/{reference}', [PublicTicketPaymentController::class, 'show'])->name('ticket.payment');
 Route::get('/ticket-payment/{reference}/pdf', [PublicTicketPaymentController::class, 'downloadPdf'])->name('ticket.payment.pdf');
 Route::post('/ticket-payment/{reference}', [PublicTicketPaymentController::class, 'submitProof'])->name('ticket.payment.submit');

@@ -20,14 +20,17 @@
     $reference = data_get($participant ?? [], 'reference', 'LC-2026-001');
     $qrToken = data_get($participant ?? [], 'qr_token', 'LCQR-0000-0000-0000');
 
+    $usePublicUrls = config('mail.default') === 'brevo';
     $logoPath = public_path('images/lions-logo.png');
-    $logoSrc = (isset($message) && is_file($logoPath))
+    $logoSrc = (! $usePublicUrls && isset($message) && is_file($logoPath))
         ? $message->embed($logoPath)
         : asset('images/lions-logo.png');
 
-    $resolvedQrSrc = (isset($message) && ! empty($qrPngBinary))
-        ? $message->embedData($qrPngBinary, $reference.'-qr-inline.png', 'image/png')
-        : ($qrImageSrc ?? '');
+    $resolvedQrSrc = ($usePublicUrls && ! empty($qrPublicUrl))
+        ? $qrPublicUrl
+        : ((isset($message) && ! empty($qrPngBinary))
+            ? $message->embedData($qrPngBinary, $reference.'-qr-inline.png', 'image/png')
+            : ($qrImageSrc ?? ''));
 @endphp
 <!DOCTYPE html>
 <html lang="en">

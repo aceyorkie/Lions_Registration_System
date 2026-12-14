@@ -12,8 +12,9 @@
     $totalAmount = data_get($assignment ?? [], 'totalAmount', '₱100,000');
     $downloadUrl = data_get($assignment ?? [], 'downloadUrl', url('/ticket-payment/sample/pdf'));
     $portalUrl = data_get($assignment ?? [], 'portalUrl');
+    $usePublicUrls = config('mail.default') === 'brevo';
     $logoPath = public_path('images/lions-logo.png');
-    $logoSrc = (isset($message) && is_file($logoPath)) ? $message->embed($logoPath) : asset('images/lions-logo.png');
+    $logoSrc = (! $usePublicUrls && isset($message) && is_file($logoPath)) ? $message->embed($logoPath) : asset('images/lions-logo.png');
 @endphp
 <!DOCTYPE html>
 <html lang="en">

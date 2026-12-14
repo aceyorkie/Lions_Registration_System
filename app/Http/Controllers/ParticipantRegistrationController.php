@@ -7,6 +7,7 @@ use App\Enums\PaymentStatus;
 use App\Http\Requests\StoreParticipantRegistrationRequest;
 use App\Models\Participant;
 use App\Services\PortalNotificationService;
+use App\Services\QrCodeGenerator;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Support\Str;
@@ -76,5 +77,22 @@ class ParticipantRegistrationController extends Controller
         return redirect()
             ->route('home')
             ->with('registration_submitted', $summary);
+    }
+
+    /**
+     * Serve an approved participant's QR code PNG via a signed URL for email image display.
+     */
+    public function qrImage(Participant $participant, QrCodeGenerator $qrGenerator): Response
+    {
+        if ($participant->payment_status !== PaymentStatus::Approved || blank($participant->qr_token)) {
+            abort(Response::HTTP_NOT_FOUND);
+        }
+
+        $png = $qrGenerator->toPng($participant->qr_token, 260);
+
+        return response($png, Response::HTTP_OK, [
+            'Content-Type' => 'image/png',
+            'Cache-Control' => 'public, max-age=86400',
+        ]);
     }
 }
