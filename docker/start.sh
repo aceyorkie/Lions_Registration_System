@@ -19,6 +19,12 @@ php artisan view:cache
 # Run pending database migrations automatically when DB is reachable
 if [ -n "${DB_HOST}" ] || [ -n "${DATABASE_URL}" ]; then
     php artisan migrate --force || echo "Warning: migration skipped or failed at startup."
+
+    # Seed initial Admin/Council accounts once if the users table is completely empty
+    USER_COUNT=$(php -r 'require "vendor/autoload.php"; $app = require "bootstrap/app.php"; $app->make(Illuminate\Contracts\Console\Kernel::class)->bootstrap(); echo App\Models\User::count();' 2>/dev/null || echo "")
+    if [ "${USER_COUNT}" = "0" ]; then
+        php artisan db:seed --class=UserSeeder --force || echo "Warning: UserSeeder skipped."
+    fi
 fi
 
 exec apache2-foreground
