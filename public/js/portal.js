@@ -668,7 +668,6 @@
         const btnStop = $('#btn-stop-scanner');
         const btnResume = $('#btn-resume-scanner');
         const btnScanNext = $('#btn-scan-next');
-        const btnReturnOverview = $('#btn-return-overview');
         const camSelect = $('#scanner-camera-select');
         const btnSwitchCam = $('#btn-switch-camera');
 
@@ -1078,6 +1077,13 @@
             $('#scan-result-details').hidden = false;
             $('#scan-empty-hint').hidden = true;
 
+            const initials = String(p.fullName || '')
+                .split(/\s+/)
+                .filter(Boolean)
+                .slice(0, 2)
+                .map((part) => part[0].toUpperCase())
+                .join('');
+            $('#scan-res-avatar').textContent = initials || '—';
             $('#scan-res-name').textContent = p.fullName;
             $('#scan-res-id').textContent = p.id;
             $('#scan-res-email').textContent = p.email;
@@ -1087,14 +1093,19 @@
 
             const prevRow = $('#scan-res-prev-row');
             const btnCheckIn = $('#btn-confirm-checkin');
-            if (btnScanNext) btnScanNext.hidden = false;
-            if (btnReturnOverview) btnReturnOverview.hidden = true;
+            const isEligible = status === 'eligible';
 
-            if (status === 'eligible') {
+            // Show a single primary action: Confirm when eligible, otherwise Scan Next
+            if (btnCheckIn) {
+                btnCheckIn.hidden = !isEligible;
+                btnCheckIn.disabled = !isEligible;
+            }
+            if (btnScanNext) btnScanNext.hidden = isEligible;
+
+            if (isEligible) {
                 $('#scan-res-attendance').innerHTML = Store.statusBadge('Not Yet Checked In');
                 if (prevRow) prevRow.hidden = true;
                 setBanner('verified', title, message);
-                if (btnCheckIn) btnCheckIn.disabled = false;
                 return;
             }
 
@@ -1103,10 +1114,9 @@
                 $('#scan-res-attendance').innerHTML = Store.statusBadge('Checked In');
                 if (prevRow && ex) {
                     prevRow.hidden = false;
-                    $('#scan-res-prev').textContent = `${ex.date} at ${ex.time} · ${ex.activityName} (${ex.venue})`;
+                    $('#scan-res-prev').textContent = `on ${ex.date} at ${ex.time}`;
                 }
                 setBanner('already', title, message);
-                if (btnCheckIn) btnCheckIn.disabled = true;
                 Store.toast(message, 'warning');
                 return;
             }
@@ -1115,7 +1125,6 @@
                 $('#scan-res-attendance').innerHTML = Store.statusBadge('Not Yet Checked In');
                 if (prevRow) prevRow.hidden = true;
                 setBanner('pending', title, message);
-                if (btnCheckIn) btnCheckIn.disabled = true;
                 Store.toast(message, 'warning');
                 return;
             }
@@ -1123,7 +1132,6 @@
             $('#scan-res-attendance').innerHTML = Store.statusBadge('Not Registered');
             if (prevRow) prevRow.hidden = true;
             setBanner('invalid', title, message);
-            if (btnCheckIn) btnCheckIn.disabled = true;
             Store.toast(message, 'danger');
         };
 
@@ -1299,7 +1307,6 @@
             $('#scan-result-details').hidden = true;
             $('#scan-empty-hint').hidden = false;
             if (btnScanNext) btnScanNext.hidden = true;
-            if (btnReturnOverview) btnReturnOverview.hidden = true;
             setBanner('idle', 'Ready to Scan', "Scan a participant's official registration QR code.");
             if (shouldResume && scannerState === 'paused') {
                 resumeScanning();
@@ -1367,7 +1374,7 @@
                 const prevRow = $('#scan-res-prev-row');
                 if (prevRow && rec) {
                     prevRow.hidden = false;
-                    $('#scan-res-prev').textContent = `${rec.date} at ${rec.time} · ${rec.activityName} (${rec.venue})`;
+                    $('#scan-res-prev').textContent = `on ${rec.date} at ${rec.time}`;
                 }
                 setBanner(
                     'verified',
@@ -1375,8 +1382,8 @@
                     payload.message || 'Attendance saved.',
                 );
 
+                if (btnCheckIn) btnCheckIn.hidden = true;
                 if (btnScanNext) btnScanNext.hidden = false;
-                if (btnReturnOverview) btnReturnOverview.hidden = false;
 
                 renderActiveContext();
                 Store.toast(payload.title || 'Check-in Successful!', 'success');
@@ -1400,7 +1407,6 @@
         });
 
         $('#btn-back-to-activities')?.addEventListener('click', returnToOverview);
-        btnReturnOverview?.addEventListener('click', returnToOverview);
 
         $$('[data-start-scanner]').forEach((btn) => {
             btn.addEventListener('click', () => startCamera(camSelect?.value || activeDeviceId));
@@ -2887,7 +2893,115 @@
         const clubsPager = createPaginator('#clubs-tbody', { pageSize: 5 });
         const clubPartPager = createPaginator('#club-part-tbody', { pageSize: 5 });
 
+        // Single floating 3-dot row menu (never clipped by table overflow)
+        let openMenuClubId = null;
+        let openMenuBtn = null;
+        const menuEl = document.createElement('div');
+        menuEl.id = 'club-row-menu';
+        menuEl.className = 'act-dropdown';
+        menuEl.setAttribute('role', 'menu');
+        menuEl.hidden = true;
+        document.body.appendChild(menuEl);
+
+        const closeRowMenu = () => {
+            menuEl.hidden = true;
+            if (openMenuBtn) openMenuBtn.setAttribute('aria-expanded', 'false');
+            openMenuClubId = null;
+            openMenuBtn = null;
+        };
+
+        const openRowMenu = (clubId, triggerBtn) => {
+            if (openMenuClubId === clubId && !menuEl.hidden) {
+                closeRowMenu();
+                return;
+            }
+            const item = findClub(clubId);
+            if (!item) return;
+
+            if (openMenuBtn) openMenuBtn.setAttribute('aria-expanded', 'false');
+            openMenuClubId = clubId;
+            openMenuBtn = triggerBtn;
+            triggerBtn.setAttribute('aria-expanded', 'true');
+
+            menuEl.innerHTML = `
+                <button type="button" class="act-dropdown__item" role="menuitem" data-menu-action="edit">
+                    <svg class="icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/></svg>
+                    <span>Edit Club</span>
+                </button>
+                <button type="button" class="act-dropdown__item" role="menuitem" data-menu-action="toggle">
+                    <svg class="icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/></svg>
+                    <span>${item.status === 'Active' ? 'Deactivate Club' : 'Activate Club'}</span>
+                </button>
+                <div class="act-dropdown__sep" role="separator"></div>
+                <button type="button" class="act-dropdown__item act-dropdown__item--danger" role="menuitem" data-menu-action="delete">
+                    <svg class="icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 6h18M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
+                    <span>Delete Club</span>
+                </button>
+            `;
+
+            menuEl.hidden = false;
+            const rect = triggerBtn.getBoundingClientRect();
+            const menuRect = menuEl.getBoundingClientRect();
+            const left = Math.max(12, Math.min(window.innerWidth - menuRect.width - 12, rect.right - menuRect.width));
+            const fitsBelow = rect.bottom + 6 + menuRect.height <= window.innerHeight - 12;
+            const top = fitsBelow ? rect.bottom + 6 : Math.max(12, rect.top - menuRect.height - 6);
+            menuEl.style.left = `${left}px`;
+            menuEl.style.top = `${top}px`;
+        };
+
+        menuEl.addEventListener('click', async (e) => {
+            const btn = e.target.closest('[data-menu-action]');
+            if (!btn || !openMenuClubId) return;
+            const clubId = openMenuClubId;
+            const action = btn.dataset.menuAction;
+            closeRowMenu();
+
+            const item = findClub(clubId);
+            if (!item) return;
+
+            if (action === 'toggle') {
+                if (!item.endpoints?.status) return;
+                try {
+                    const { ok, payload } = await apiRequest(item.endpoints.status, 'PATCH');
+                    if (!ok || !payload.club) {
+                        Store.toast(firstValidationMessage(payload, 'Unable to update club status.'), 'danger');
+                        return;
+                    }
+                    upsertClub(payload.club);
+                    render();
+                    Store.toast(payload.message || `${payload.club.name} is now ${payload.club.status}.`, 'success');
+                } catch {
+                    Store.toast('Network error while updating club status.', 'danger');
+                }
+            } else if (action === 'edit') {
+                const form = $('#club-form');
+                $('#club-dialog-title').textContent = `Edit ${item.name}`;
+                form.elements.id.value = item.id;
+                form.elements.name.value = item.name;
+                form.elements.description.value = item.description || '';
+                form.elements.council.value = item.council || '';
+                form.elements.status.value = item.status;
+                openDialog($('#club-form-dialog'));
+            } else if (action === 'delete') {
+                pendingDeleteId = item.id;
+                $('#club-del-msg').textContent = `Are you sure you want to delete "${item.name}" (${item.id})?`;
+                openDialog($('#club-delete-dialog'));
+            }
+        });
+
+        document.addEventListener('click', (e) => {
+            if (!menuEl.hidden && !menuEl.contains(e.target) && !e.target.closest('[data-club-menu]')) {
+                closeRowMenu();
+            }
+        });
+        document.addEventListener('keydown', (e) => {
+            if (e.key === 'Escape' && !menuEl.hidden) closeRowMenu();
+        });
+        window.addEventListener('scroll', closeRowMenu, true);
+        window.addEventListener('resize', closeRowMenu);
+
         const render = () => {
+            closeRowMenu();
             const clubs = getClubs();
 
             const q = ($('#club-search').value || '').trim().toLowerCase();
@@ -2922,61 +3036,21 @@
                                 <td>${esc(c.createdAt)}</td>
                                 <td>${Store.statusBadge(c.status)}</td>
                                 <td>
-                                    <div class="p-table__actions">
-                                        <button type="button" class="p-btn p-btn--ghost p-btn--sm" data-club-toggle="${esc(c.id)}">${c.status === 'Active' ? 'Deactivate' : 'Activate'}</button>
-                                        <button type="button" class="p-icon-btn" title="Edit club" data-club-edit="${esc(c.id)}">
-                                            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/></svg>
-                                        </button>
-                                        <button type="button" class="p-icon-btn p-icon-btn--danger" title="Delete club" data-club-del="${esc(c.id)}">
-                                            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 6h18M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
-                                        </button>
-                                    </div>
+                                    <button type="button" class="act-menu-btn" aria-label="Actions for ${esc(c.name)}" aria-haspopup="menu" aria-expanded="false" data-club-menu="${esc(c.id)}">
+                                        <svg class="icon" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="12" cy="5" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="12" cy="19" r="1.8"/></svg>
+                                    </button>
                                 </td>
                             </tr>
                         `;
                     }).join('')
                     : '<tr><td colspan="7" class="p-table__empty">No clubs match your filter criteria.</td></tr>';
 
-                $$('[data-club-toggle]').forEach((btn) => btn.addEventListener('click', async () => {
-                    const item = findClub(btn.dataset.clubToggle);
-                    if (!item?.endpoints?.status) return;
-                    btn.disabled = true;
-                    try {
-                        const { ok, payload } = await apiRequest(item.endpoints.status, 'PATCH');
-                        if (!ok || !payload.club) {
-                            Store.toast(firstValidationMessage(payload, 'Unable to update club status.'), 'danger');
-                            return;
-                        }
-                        upsertClub(payload.club);
-                        render();
-                        Store.toast(payload.message || `${payload.club.name} is now ${payload.club.status}.`, 'success');
-                    } catch {
-                        Store.toast('Network error while updating club status.', 'danger');
-                    } finally {
-                        btn.disabled = false;
-                    }
-                }));
-
-                $$('[data-club-edit]').forEach((btn) => btn.addEventListener('click', () => {
-                    const item = findClub(btn.dataset.clubEdit);
-                    if (!item) return;
-                    const form = $('#club-form');
-                    $('#club-dialog-title').textContent = `Edit ${item.name}`;
-                    form.elements.id.value = item.id;
-                    form.elements.name.value = item.name;
-                    form.elements.description.value = item.description || '';
-                    form.elements.council.value = item.council || '';
-                    form.elements.status.value = item.status;
-                    openDialog($('#club-form-dialog'));
-                }));
-
-                $$('[data-club-del]').forEach((btn) => btn.addEventListener('click', () => {
-                    const item = findClub(btn.dataset.clubDel);
-                    if (!item) return;
-                    pendingDeleteId = item.id;
-                    $('#club-del-msg').textContent = `Are you sure you want to delete "${item.name}" (${item.id})?`;
-                    openDialog($('#club-delete-dialog'));
-                }));
+                $$('[data-club-menu]').forEach((btn) => {
+                    btn.addEventListener('click', (e) => {
+                        e.stopPropagation();
+                        openRowMenu(btn.dataset.clubMenu, btn);
+                    });
+                });
 
                 $$('[data-club-participants]').forEach((btn) => btn.addEventListener('click', () => {
                     const item = findClub(btn.dataset.clubParticipants);
@@ -4164,16 +4238,31 @@
             openEmailModal(lastCreatedAssignmentId);
         });
 
-        // ---- MODAL 3: Simplified Assignment Details (One Primary Status + Dedicated Physical Section) ----
+        // ---- MODAL 3: Assignment Details (Clean Tabbed Layout) ----
+        const setAsndetTab = (tabName) => {
+            $$('[data-asndet-tab]').forEach((t) => {
+                const active = t.dataset.asndetTab === tabName;
+                t.classList.toggle('is-active', active);
+                t.setAttribute('aria-selected', String(active));
+            });
+            $$('[data-asndet-panel]').forEach((p) => {
+                p.hidden = p.dataset.asndetPanel !== tabName;
+            });
+        };
+
+        $$('[data-asndet-tab]').forEach((tabBtn) => {
+            tabBtn.addEventListener('click', () => setAsndetTab(tabBtn.dataset.asndetTab));
+        });
+
         const openDetailModal = (id) => {
             const data = loadTicketsData();
             const asn = getScopedAssignment(data, id);
             if (!asn) return;
             activeDetailId = id;
+            setAsndetTab('overview');
 
             $('#asndet-title').textContent = asn.participantName;
             $('#asndet-id').textContent = asn.id;
-            $('#asndet-primary-status').innerHTML = primaryStatusBadge(asn);
 
             $('#asndet-left').innerHTML = `
                 <div class="detail-row"><dt>Email</dt><dd>${esc(asn.email)}</dd></div>
@@ -4219,6 +4308,23 @@
                 physDetails.hidden = true;
             }
 
+            // Proof of Payment tab
+            const proofCard = $('#asndet-proof-card');
+            const proofEmpty = $('#asndet-proof-empty');
+            if (asn.paymentProof) {
+                if (proofCard) proofCard.hidden = false;
+                if (proofEmpty) proofEmpty.hidden = true;
+                const proofImg = $('#asndet-proof-img');
+                if (proofImg) proofImg.src = buildMockReceiptImage(asn);
+                const proofMeta = $('#asndet-proof-meta');
+                if (proofMeta) {
+                    proofMeta.textContent = `${asn.paymentProof.fileName || 'receipt'} · Submitted ${asn.paymentProof.submittedAt || ''}`;
+                }
+            } else {
+                if (proofCard) proofCard.hidden = true;
+                if (proofEmpty) proofEmpty.hidden = false;
+            }
+
             $('#asndet-pay-url').textContent = paymentPathFor(asn);
             $('#btn-asndet-open').href = paymentPathFor(asn);
 
@@ -4231,7 +4337,6 @@
             }
 
             $('#btn-asndet-cancel').hidden = isCancelled || isPaid;
-            $('#btn-asndet-proof').hidden = !asn.paymentProof;
             $('#btn-asndet-digital').hidden = isCancelled || !isPaid;
             $('#btn-asndet-physical').hidden = isCancelled || !isPaid || remQty <= 0;
 
@@ -4248,11 +4353,13 @@
             closeDialog($('#assignment-detail-dialog'));
             openEmailModal(activeDetailId);
         });
-        $('#btn-asndet-proof')?.addEventListener('click', () => {
+        const openDetailProofLightbox = () => {
             if (!activeDetailId) return;
             closeDialog($('#assignment-detail-dialog'));
             openProofModal(activeDetailId);
-        });
+        };
+        $('#btn-asndet-proof-fullscreen')?.addEventListener('click', openDetailProofLightbox);
+        $('#asndet-proof-stage')?.addEventListener('click', openDetailProofLightbox);
         $('#btn-asndet-digital')?.addEventListener('click', () => {
             if (!activeDetailId) return;
             closeDialog($('#assignment-detail-dialog'));

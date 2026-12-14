@@ -259,58 +259,53 @@
                     </div>
 
                     {{-- Scanned Participant Details Panel --}}
-                    <div id="scan-result-details" hidden>
-                        <dl class="detail-list">
-                            <div class="detail-row">
-                                <dt>Participant Full Name</dt>
-                                <dd id="scan-res-name">—</dd>
+                    <div id="scan-result-details" class="scan-result" hidden>
+                        {{-- Participant Identity Header --}}
+                        <div class="scan-person">
+                            <span class="scan-person__avatar" id="scan-res-avatar" aria-hidden="true">—</span>
+                            <div class="scan-person__info">
+                                <strong class="scan-person__name" id="scan-res-name">—</strong>
+                                <span class="scan-person__id" id="scan-res-id">—</span>
                             </div>
-                            <div class="detail-row">
-                                <dt>Registration ID</dt>
-                                <dd class="p-table__id" id="scan-res-id">—</dd>
-                            </div>
-                            <div class="detail-row">
-                                <dt>Email Address</dt>
+                            <span class="scan-person__status" id="scan-res-attendance"></span>
+                        </div>
+
+                        <dl class="scan-facts">
+                            <div class="scan-facts__row">
+                                <dt>Email</dt>
                                 <dd id="scan-res-email">—</dd>
                             </div>
-                            <div class="detail-row">
-                                <dt>Registered Activities</dt>
+                            <div class="scan-facts__row">
+                                <dt>Activity</dt>
                                 <dd id="scan-res-activities">—</dd>
                             </div>
-                            <div class="detail-row">
+                            <div class="scan-facts__row">
                                 <dt>Club</dt>
                                 <dd id="scan-res-club">—</dd>
                             </div>
-                            <div class="detail-row">
-                                <dt>Payment Status</dt>
+                            <div class="scan-facts__row">
+                                <dt>Payment</dt>
                                 <dd id="scan-res-payment">—</dd>
-                            </div>
-                            <div class="detail-row">
-                                <dt>Attendance (This Activity)</dt>
-                                <dd id="scan-res-attendance">—</dd>
-                            </div>
-                            <div class="detail-row" id="scan-res-prev-row" hidden>
-                                <dt>Previous Check-in</dt>
-                                <dd id="scan-res-prev">—</dd>
                             </div>
                         </dl>
 
+                        <p class="scan-prev" id="scan-res-prev-row" hidden>
+                            <x-icon name="clock" :size="14" />
+                            <span>Checked in <span id="scan-res-prev">—</span></span>
+                        </p>
+
                         <div class="scanner-verify-actions">
-                            <button type="button" class="p-btn p-btn--primary" id="btn-confirm-checkin">
+                            <button type="button" class="p-btn p-btn--primary scan-action-main" id="btn-confirm-checkin">
                                 <x-icon name="check-circle" :size="17" />
                                 Confirm Check-in
                             </button>
-                            <button type="button" class="p-btn p-btn--accent" id="btn-scan-next" hidden>
+                            <button type="button" class="p-btn p-btn--accent scan-action-main" id="btn-scan-next" hidden>
                                 <x-icon name="camera" :size="16" />
                                 Scan Next Participant
                             </button>
-                            <button type="button" class="p-btn p-btn--ghost" id="btn-return-overview" hidden>
-                                <x-icon name="arrow-left" :size="15" />
-                                Return to Activity Overview
-                            </button>
-                            <button type="button" class="p-btn p-btn--ghost" id="btn-view-scanned-details">
-                                <x-icon name="eye" :size="16" />
-                                Attendance History
+                            <button type="button" class="p-link-btn scan-action-link" id="btn-view-scanned-details">
+                                <x-icon name="eye" :size="15" />
+                                View attendance history
                             </button>
                         </div>
                     </div>
@@ -320,12 +315,12 @@
                             <x-icon name="qr-code" :size="28" />
                         </span>
                         <strong>Awaiting Participant QR Code</strong>
-                        <p>Scan an official participant QR code using the camera or verify a QR token below.</p>
+                        <p>Scan a participant's QR code with the camera, or enter the token below.</p>
                     </div>
 
                     {{-- Official QR Token Fallback Verification --}}
                     <form id="scanner-manual-form" class="scanner-manual">
-                        <label for="scanner-ref-input" class="p-label">Official QR Code Token Verification</label>
+                        <label for="scanner-ref-input" class="scanner-manual__label">Can't scan? Enter QR token</label>
                         <div class="scanner-manual__row">
                             <input
                                 id="scanner-ref-input"

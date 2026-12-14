@@ -5374,3 +5374,161 @@ html[data-portal-role="council"] .role-dot {
     margin: 4px 6px;
     background: var(--border);
 }
+
+
+/* ==========================================================================
+   Scanner — Clean Participant Verification Card
+   ========================================================================== */
+.scanner-verify-card .scan-status {
+    display: block;
+    padding: 11px 14px;
+    border-radius: 12px;
+    margin-bottom: 16px;
+}
+
+.scanner-verify-card .scan-status strong {
+    font-size: 13.5px;
+    font-weight: 700;
+    line-height: 1.4;
+}
+
+.scanner-verify-card .scan-status p {
+    margin-top: 2px;
+    font-size: 12.5px;
+    line-height: 1.45;
+    color: var(--muted);
+}
+
+.scan-result {
+    display: grid;
+    gap: 14px;
+}
+
+.scan-person {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+}
+
+.scan-person__avatar {
+    flex-shrink: 0;
+    width: 44px;
+    height: 44px;
+    border-radius: 50%;
+    display: grid;
+    place-items: center;
+    background: var(--blue-100);
+    color: var(--blue-700);
+    font-size: 15px;
+    font-weight: 800;
+    letter-spacing: 0.02em;
+}
+
+.scan-person__info {
+    flex: 1;
+    min-width: 0;
+    display: grid;
+    gap: 2px;
+}
+
+.scan-person__name {
+    font-size: 16px;
+    font-weight: 800;
+    color: var(--ink);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.scan-person__id {
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 12px;
+    color: var(--muted);
+}
+
+.scan-person__status {
+    flex-shrink: 0;
+}
+
+.scan-facts {
+    display: grid;
+    gap: 0;
+    margin: 0;
+    padding: 4px 14px;
+    border-radius: 12px;
+    background: var(--surface);
+}
+
+.scan-facts__row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 9px 0;
+}
+
+.scan-facts__row + .scan-facts__row {
+    border-top: 1px solid var(--border);
+}
+
+.scan-facts dt {
+    font-size: 12.5px;
+    color: var(--muted);
+}
+
+.scan-facts dd {
+    margin: 0;
+    font-size: 13.5px;
+    font-weight: 600;
+    color: var(--ink);
+    text-align: right;
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+.scan-prev {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin: -4px 0 0;
+    font-size: 12.5px;
+    color: var(--muted);
+}
+
+.scanner-verify-card .scanner-verify-actions {
+    display: grid;
+    gap: 8px;
+    margin-top: 2px;
+    padding-top: 0;
+    border-top: 0;
+}
+
+.scan-action-main {
+    width: 100%;
+    justify-content: center;
+}
+
+.scan-action-link {
+    justify-self: center;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 4px;
+    font-size: 13px;
+}
+
+.scanner-verify-card .scanner-manual {
+    margin-top: auto;
+    padding-top: 16px;
+    gap: 6px;
+}
+
+.scanner-verify-card #scan-result-details:not([hidden]) ~ .scanner-manual {
+    margin-top: 18px;
+}
+
+.scanner-manual__label {
+    font-size: 12.5px;
+    font-weight: 600;
+    color: var(--muted);
+}

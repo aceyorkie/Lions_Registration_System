@@ -390,63 +390,108 @@
     </dialog>
 
     {{-- ====================================================================
-         MODAL 3: Simplified Assignment Details (One Primary Status + Dedicated Physical Section)
+         MODAL 3: Assignment Details (Clean Tabbed Layout matching Participant Review)
          ==================================================================== --}}
     <dialog id="assignment-detail-dialog" class="p-dialog p-dialog--lg" aria-labelledby="asndet-title">
-        <div class="p-dialog__card">
-            <div class="p-dialog__head">
-                <div>
-                    <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
-                        <h2 id="asndet-title">Assignment Details</h2>
-                        <span class="p-table__id" id="asndet-id">ASN-2026-001</span>
-                    </div>
-                    <div style="margin-top:8px;" id="asndet-primary-status"></div>
+        <div class="p-dialog__card review-modal">
+            <div class="p-dialog__head review-modal__head">
+                <div class="review-modal__identity">
+                    <h2 id="asndet-title">Assignment Details</h2>
+                    <span class="review-modal__id" id="asndet-id">ASN-2026-001</span>
                 </div>
-                <button type="button" class="p-icon-btn" aria-label="Close" data-close-dialog><x-icon name="x" :size="18" /></button>
+                <button type="button" class="p-icon-btn review-modal__close" aria-label="Close" data-close-dialog>
+                    <x-icon name="x" :size="18" />
+                </button>
             </div>
 
-            <div class="p-grid p-grid--2">
-                <div class="p-card p-card--soft review-box">
-                    <h3 class="review-box__title">Participant &amp; Ticket Range</h3>
-                    <dl class="detail-list" id="asndet-left"></dl>
-                </div>
-                <div class="p-card p-card--soft review-box">
-                    <h3 class="review-box__title">Payment &amp; Digital Access</h3>
-                    <dl class="detail-list" id="asndet-right"></dl>
+            {{-- Clean Underline Tab Navigation --}}
+            <div class="review-modal__tabs-bar">
+                <div class="review-underline-tabs" role="tablist" aria-label="Assignment detail sections">
+                    <button type="button" class="review-underline-tab is-active" role="tab" aria-selected="true" data-asndet-tab="overview">Overview</button>
+                    <button type="button" class="review-underline-tab" role="tab" aria-selected="false" data-asndet-tab="physical">Physical Distribution</button>
+                    <button type="button" class="review-underline-tab" role="tab" aria-selected="false" data-asndet-tab="proof">Proof of Payment</button>
                 </div>
             </div>
 
-            {{-- Dedicated Physical Distribution Section --}}
-            <div class="tkt-phys-panel" style="margin-top:14px;">
-                <div class="tkt-phys-panel__head">
-                    <div>
-                        <h3 class="review-box__title" style="margin-bottom:2px;">Physical Ticket Distribution</h3>
-                        <p class="p-help" id="asndet-phys-summary">0 of 0 paid tickets physically released</p>
+            {{-- Tab 1: Overview (Borderless 2-Column Participant & Payment Details) --}}
+            <div class="review-panel" data-asndet-panel="overview">
+                <div class="review-cols">
+                    <section class="review-col">
+                        <h3 class="review-col__title">Participant &amp; ticket range</h3>
+                        <dl class="detail-list review-detail-list" id="asndet-left"></dl>
+                    </section>
+
+                    <section class="review-col">
+                        <h3 class="review-col__title">Payment &amp; digital access</h3>
+                        <dl class="detail-list review-detail-list" id="asndet-right"></dl>
+                    </section>
+                </div>
+
+                <div class="tkt-link-box" style="margin-top:16px;">
+                    <span class="p-help" style="font-weight:700;">Payment Link:</span>
+                    <code id="asndet-pay-url" style="flex:1;">/ticket-payment/...</code>
+                    <button type="button" class="p-btn p-btn--ghost p-btn--sm" id="btn-asndet-copy">Copy</button>
+                    <a href="#" target="_blank" class="p-btn p-btn--ghost p-btn--sm" id="btn-asndet-open">Open</a>
+                </div>
+
+                <div id="asndet-reject-box" class="p-alert p-alert--danger" style="margin-top:12px; margin-bottom:0;" hidden>
+                    <x-icon name="alert-circle" :size="17" />
+                    <span id="asndet-reject-text"></span>
+                </div>
+            </div>
+
+            {{-- Tab 2: Physical Ticket Distribution --}}
+            <div class="review-panel" data-asndet-panel="physical" hidden>
+                <div class="tkt-phys-panel" style="margin-top:0;">
+                    <div class="tkt-phys-panel__head">
+                        <div>
+                            <h3 class="review-box__title" style="margin-bottom:2px;">Physical Ticket Distribution</h3>
+                            <p class="p-help" id="asndet-phys-summary">0 of 0 paid tickets physically released</p>
+                        </div>
+                        <button type="button" class="p-btn p-btn--accent p-btn--sm" id="btn-asndet-physical" hidden>
+                            <x-icon name="check-circle" :size="15" />
+                            Record Physical Distribution
+                        </button>
                     </div>
-                    <button type="button" class="p-btn p-btn--accent p-btn--sm" id="btn-asndet-physical" hidden>
-                        <x-icon name="check-circle" :size="15" />
-                        Record Physical Distribution
+                    <details id="asndet-phys-details" class="tkt-phys-details" open hidden>
+                        <summary>View previous release records (<span id="asndet-phys-count">0</span>)</summary>
+                        <ul id="asndet-phys-list" class="tkt-phys-list"></ul>
+                    </details>
+                </div>
+            </div>
+
+            {{-- Tab 3: Proof of Payment --}}
+            <div class="review-panel" data-asndet-panel="proof" hidden>
+                <div class="proof-card" id="asndet-proof-card" hidden>
+                    <div class="proof-card__bar">
+                        <div>
+                            <strong style="color:var(--ink); font-size:14px;">Submitted Proof of Payment</strong>
+                            <p class="p-help" id="asndet-proof-meta">Inspect submitted transaction receipt</p>
+                        </div>
+                        <button type="button" class="p-btn p-btn--ghost p-btn--sm" id="btn-asndet-proof-fullscreen">
+                            <x-icon name="zoom-in" :size="15" />
+                            Full Screen
+                        </button>
+                    </div>
+                    <button type="button" class="proof-card__stage" id="asndet-proof-stage" aria-label="Enlarge proof of payment">
+                        <img src="" alt="Submitted ticket payment proof" id="asndet-proof-img">
+                        <span class="proof-card__zoom-hint">
+                            <x-icon name="zoom-in" :size="14" />
+                            Click to enlarge receipt
+                        </span>
                     </button>
                 </div>
-                <details id="asndet-phys-details" class="tkt-phys-details" hidden>
-                    <summary>View previous release records (<span id="asndet-phys-count">0</span>)</summary>
-                    <ul id="asndet-phys-list" class="tkt-phys-list"></ul>
-                </details>
+
+                <div class="review-empty-qr" id="asndet-proof-empty">
+                    <span class="scanner-verify-empty__icon">
+                        <x-icon name="receipt" :size="26" />
+                    </span>
+                    <strong>No Proof of Payment Yet</strong>
+                    <p>The participant has not uploaded a payment receipt yet. Share the payment link from the Overview tab so they can submit proof.</p>
+                </div>
             </div>
 
-            <div class="tkt-link-box" style="margin-top:12px;">
-                <span class="p-help" style="font-weight:700;">Payment Link:</span>
-                <code id="asndet-pay-url" style="flex:1;">/ticket-payment/...</code>
-                <button type="button" class="p-btn p-btn--ghost p-btn--sm" id="btn-asndet-copy">Copy</button>
-                <a href="#" target="_blank" class="p-btn p-btn--ghost p-btn--sm" id="btn-asndet-open">Open</a>
-            </div>
-
-            <div id="asndet-reject-box" class="p-alert p-alert--danger" style="margin-top:12px; margin-bottom:0;" hidden>
-                <x-icon name="alert-circle" :size="17" />
-                <span id="asndet-reject-text"></span>
-            </div>
-
-            <div class="p-dialog__actions" style="justify-content:space-between; align-items:center;">
+            <div class="p-dialog__actions review-modal__foot">
                 <div style="display:flex; gap:8px; flex-wrap:wrap;">
                     <button type="button" class="p-btn p-btn--ghost p-btn--sm" id="btn-asndet-email">
                         <x-icon name="mail" :size="15" />
@@ -455,11 +500,11 @@
                     <button type="button" class="p-btn p-btn--danger-soft p-btn--sm" id="btn-asndet-cancel">Cancel Assignment</button>
                 </div>
                 <div style="display:flex; gap:8px; flex-wrap:wrap;">
-                    <button type="button" class="p-btn p-btn--ghost p-btn--sm" id="btn-asndet-proof" hidden>View Proof</button>
                     <button type="button" class="p-btn p-btn--primary p-btn--sm" id="btn-asndet-digital" hidden>
                         <x-icon name="ticket" :size="15" />
                         View Digital Tickets
                     </button>
+                    <button type="button" class="p-btn p-btn--ghost p-btn--sm" data-close-dialog>Close</button>
                 </div>
             </div>
         </div>

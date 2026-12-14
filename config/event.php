@@ -28,13 +28,13 @@ return [
         'heading' => 'A gathering built on',
         'heading_highlight' => 'service & fellowship',
         'paragraphs' => [
-            'This section will contain a short introduction to the event. Placeholder text is shown here until the official event description is available.',
-            'Use this space to describe the purpose of the event, who it is for, and what participants can expect when they join.',
+            'This event brings together Lions leaders and members for a meaningful gathering centered on leadership, collaboration, and service.',
+            'This event provides an opportunity to connect with fellow Lions, discuss district initiatives, share ideas, and strengthen the commitment to making a positive difference in our communities.',
         ],
         'points' => [
-            'Placeholder point about the event purpose',
-            'Placeholder point about who should attend',
-            'Placeholder point about what to expect',
+            'Celebrate fellowship among Lions members across the district.',
+            'Strengthen leadership through discussions and shared insights.',
+            'Inspire greater community impact through dedication to service.',
         ],
     ],
 
@@ -42,10 +42,10 @@ return [
     | Sample highlights — replace with the official event highlights.
     */
     'highlights' => [
-        ['icon' => 'heart', 'title' => 'Community Service', 'description' => 'Sample highlight describing a service-focused part of the event.'],
-        ['icon' => 'users', 'title' => 'Fellowship', 'description' => 'Sample highlight describing opportunities to connect with fellow members.'],
-        ['icon' => 'sparkles', 'title' => 'Inspiring Sessions', 'description' => 'Sample highlight describing talks or sessions during the event.'],
-        ['icon' => 'award', 'title' => 'Recognition', 'description' => 'Sample highlight describing awards or recognition moments.'],
+        ['icon' => 'heart', 'title' => 'Community Service', 'description' => 'Discover opportunities to strengthen our commitment to humanitarian service and create a lasting impact in the communities we serve.'],
+        ['icon' => 'users', 'title' => 'Fellowship', 'description' => 'Build meaningful connections, strengthen friendships, and celebrate the spirit of unity among Lions members across the district.'],
+        ['icon' => 'sparkles', 'title' => 'Inspiring Sessions', 'description' => 'Take part in meaningful discussions, exchange ideas, and gain insights that support stronger leadership and district development.'],
+        ['icon' => 'award', 'title' => 'Recognition', 'description' => 'Celebrate the achievements, and contributions of Lions members who continue to make a difference through service.'],
     ],
 
     /*
