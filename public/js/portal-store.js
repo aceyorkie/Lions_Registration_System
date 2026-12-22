@@ -556,18 +556,6 @@
     /** Check whether two inclusive numeric ranges [a1, a2] and [b1, b2] overlap. */
     const rangesOverlap = (a1, a2, b1, b2) => Number(a1) <= Number(b2) && Number(b1) <= Number(a2);
 
-    /** Deterministic per-ticket verification code (works for 10,000+ tickets without storing arrays). */
-    const ticketVerificationCode = (assignmentId, ticketNo) => {
-        const seed = `${assignmentId}:${ticketNo}:LIONS2026`;
-        let hash = 2166136261;
-        for (let i = 0; i < seed.length; i++) {
-            hash ^= seed.charCodeAt(i);
-            hash = Math.imul(hash, 16777619);
-        }
-        const suffix = ((hash >>> 0).toString(36).toUpperCase()).padStart(6, '0').slice(0, 6);
-        return `LCR-${formatTicketNo(ticketNo)}-${suffix}`;
-    };
-
     /** Compute consistent raffle ticket inventory statistics for Admin or a specific Council. */
     const computeTicketStats = (data, role = 'admin', councilName = null) => {
         const tickets = data.tickets || {};
@@ -695,7 +683,6 @@
         formatTicketNo,
         formatTicketRange,
         rangesOverlap,
-        ticketVerificationCode,
         computeTicketStats,
         getParticipantActivities,
         getActivityAttendance,

@@ -8,7 +8,6 @@ use App\Models\Attendance;
 use App\Models\Club;
 use App\Models\Participant;
 use App\Models\TicketAllocation;
-use App\Models\TicketAssignment;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
@@ -55,28 +54,29 @@ class ReportsDatabaseTest extends TestCase
             'scanned_by' => $admin->id,
         ]);
 
-        $allocation = TicketAllocation::factory()->create([
-            'council' => 'District Council A',
+        $councilA = User::factory()->council()->create(['name' => 'Marco Reyes']);
+        $councilB = User::factory()->council()->create(['name' => 'Liza Cruz']);
+
+        TicketAllocation::factory()->create([
+            'council_user_id' => $councilA->id,
+            'council' => $councilA->name,
+            'council_email' => $councilA->email,
             'start_number' => 1,
             'end_number' => 500,
-        ]);
-        TicketAssignment::factory()->paid()->create([
-            'ticket_allocation_id' => $allocation->id,
-            'council' => 'District Council A',
-            'participant_name' => 'Maria Santos',
-            'start_number' => 1,
-            'end_number' => 25,
-            'quantity' => 25,
+            'quantity' => 500,
             'price_per_ticket' => 100,
-            'total_amount' => 2500,
+            'total_amount' => 50000,
+            'payment_status' => 'Paid',
         ]);
-        TicketAssignment::factory()->create([
-            'ticket_allocation_id' => $allocation->id,
-            'council' => 'District Council A',
-            'participant_name' => 'Unpaid Buyer',
-            'start_number' => 26,
-            'end_number' => 40,
-            'quantity' => 15,
+        TicketAllocation::factory()->create([
+            'council_user_id' => $councilB->id,
+            'council' => $councilB->name,
+            'council_email' => $councilB->email,
+            'start_number' => 501,
+            'end_number' => 700,
+            'quantity' => 200,
+            'price_per_ticket' => 100,
+            'total_amount' => 20000,
             'payment_status' => 'Unpaid',
         ]);
 
@@ -98,12 +98,12 @@ class ReportsDatabaseTest extends TestCase
             ->assertJsonPath('summary.pendingPayments', 1)
             ->assertJsonPath('summary.rejectedPayments', 1)
             ->assertJsonPath('summary.collectedAmount', 1500)
-            ->assertJsonPath('summary.ticketsDistributed', 25)
+            ->assertJsonPath('summary.ticketsDistributed', 500)
             ->assertJsonPath('summary.checkedInCount', 1)
             ->assertJsonCount(2, 'activities')
             ->assertJsonCount(2, 'clubs')
             ->assertJsonCount(3, 'participants')
-            ->assertJsonCount(2, 'tickets.individualAssignments')
+            ->assertJsonCount(2, 'tickets.councilRanges')
             ->assertJsonFragment([
                 'fullName' => 'Maria Santos',
                 'activityName' => 'Medical Mission',

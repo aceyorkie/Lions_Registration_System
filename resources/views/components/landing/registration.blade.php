@@ -20,40 +20,64 @@
         'value' => (string) $club->id,
         'name' => $club->name,
     ])->values()->all();
+    $phLocations = \App\Support\PhilippineLocations::all();
+    $regionOptions = array_map(
+        fn (string $region): array => ['value' => $region, 'name' => $region],
+        array_keys($phLocations),
+    );
 @endphp
 
 <section class="section section--tinted register" id="register" aria-labelledby="register-title">
     <div class="container register__inner">
         <aside class="register__aside">
             <div class="register__aside-glow" aria-hidden="true"></div>
-            <img src="{{ asset('images/lions-logo.png') }}" alt="Lions Clubs International logo" class="register__logo" width="72" height="72">
-
-            <span class="eyebrow eyebrow--on-dark">Registration</span>
-            <h2 class="register__title" id="register-title">Secure your spot at the <span class="text-accent">{{ config('event.name') }}</span></h2>
+            <div class="register__aside-head">
+                <img src="{{ asset('images/lions-logo.png') }}" alt="Lions Clubs International logo" class="register__logo" width="72" height="72">
+                <div class="register__aside-heading">
+                    <span class="eyebrow eyebrow--on-dark">Registration</span>
+                    <h2 class="register__title" id="register-title">Secure your spot at the <span class="text-accent">{{ config('event.name') }}</span></h2>
+                </div>
+            </div>
             <p class="register__lead">Complete your details, pay via bank transfer or QR code, and upload your receipt. Fields marked with <span class="text-accent">*</span> are required.</p>
 
-            <ol class="steps">
-                @foreach ($steps as $step)
-                    <li class="steps__item">
-                        <span class="steps__number">{{ $loop->iteration }}</span>
-                        <div>
-                            <p class="steps__title">{{ $step['title'] }}</p>
-                            <p class="steps__text">{{ $step['text'] }}</p>
-                        </div>
-                    </li>
-                @endforeach
-            </ol>
+            <button
+                type="button"
+                class="register__guide-toggle"
+                aria-expanded="false"
+                aria-controls="register-guide-panel"
+                data-register-guide-toggle
+            >
+                <span class="register__guide-toggle-label">
+                    <x-icon name="info" :size="16" />
+                    <span>How registration works &amp; payment info</span>
+                </span>
+                <x-icon name="chevron-down" :size="16" class="register__guide-chevron" />
+            </button>
 
-            <p class="register__note">
-                <x-icon name="shield" :size="16" />
-                Payments are verified manually by the Lions Club organizers before approval.
-            </p>
+            <div class="register__guide-panel" id="register-guide-panel" data-register-guide-panel>
+                <ol class="steps">
+                    @foreach ($steps as $step)
+                        <li class="steps__item">
+                            <span class="steps__number">{{ $loop->iteration }}</span>
+                            <div>
+                                <p class="steps__title">{{ $step['title'] }}</p>
+                                <p class="steps__text">{{ $step['text'] }}</p>
+                            </div>
+                        </li>
+                    @endforeach
+                </ol>
+
+                <p class="register__note">
+                    <x-icon name="shield" :size="16" />
+                    Payments are verified manually by the Lions Club organizers before approval.
+                </p>
+            </div>
         </aside>
 
         <div class="register__card">
             <div class="register__card-head">
                 <h3 class="register__card-title">Participant Registration</h3>
-                <p class="register__card-text">Two quick steps: your details, then payment.</p>
+                <p class="register__card-text">Three quick steps: your details, optional activities, then payment.</p>
             </div>
 
             {{-- Step progress indicator --}}
@@ -68,7 +92,7 @@
                         <span class="stepper__label">Details</span>
                     </span>
                 </li>
-                <li class="stepper__line" aria-hidden="true"><span class="stepper__line-fill"></span></li>
+                <li class="stepper__line" data-stepper-line="1" aria-hidden="true"><span class="stepper__line-fill"></span></li>
                 <li class="stepper__item" data-stepper-item="2">
                     <span class="stepper__dot">
                         <span class="stepper__num">2</span>
@@ -76,11 +100,22 @@
                     </span>
                     <span class="stepper__text">
                         <span class="stepper__kicker">Step 2</span>
+                        <span class="stepper__label">Activities</span>
+                    </span>
+                </li>
+                <li class="stepper__line" data-stepper-line="2" aria-hidden="true"><span class="stepper__line-fill"></span></li>
+                <li class="stepper__item" data-stepper-item="3">
+                    <span class="stepper__dot">
+                        <span class="stepper__num">3</span>
+                        <x-icon name="check" :size="14" class="stepper__check" />
+                    </span>
+                    <span class="stepper__text">
+                        <span class="stepper__kicker">Step 3</span>
                         <span class="stepper__label">Payment</span>
                     </span>
                 </li>
             </ol>
-            <p class="sr-only" aria-live="polite" data-step-announcer>Step 1 of 2: Participant Information</p>
+            <p class="sr-only" aria-live="polite" data-step-announcer>Step 1 of 3: Participant Information</p>
 
             <form
                 class="form"
@@ -100,7 +135,7 @@
                         <span class="form-section__num">1</span>
                         Participant Information
                     </legend>
-                    <p class="form-section__desc">Provide your registration details below. You'll complete payment in the next step.</p>
+                    <p class="form-section__desc">Provide your personal, contact, address, and club details below.</p>
 
                     <div class="form-section__body">
                         <x-form.input
@@ -112,33 +147,73 @@
                             minlength="2"
                         />
 
-                        <x-form.input
-                            name="email"
-                            type="email"
-                            label="Email Address"
-                            placeholder="Enter your email address"
-                            icon="mail"
-                            autocomplete="email"
-                        />
+                        {{-- Contact Information --}}
+                        <div class="form__row">
+                            <x-form.input
+                                name="mobile_number"
+                                type="tel"
+                                label="Mobile Number"
+                                placeholder="e.g. 0917 123 4567"
+                                icon="phone"
+                                autocomplete="tel"
+                                minlength="7"
+                                maxlength="25"
+                            />
 
-                        <x-form.textarea
-                            name="address"
-                            label="Address"
-                            placeholder="Enter your complete address"
-                            icon="home"
-                            autocomplete="street-address"
-                            minlength="5"
-                        />
+                            <x-form.input
+                                name="email"
+                                type="email"
+                                label="Email Address"
+                                placeholder="Enter your email address"
+                                icon="mail"
+                                autocomplete="email"
+                            />
+                        </div>
 
-                    <div class="form__row">
-                        <x-form.select
-                            name="activity"
-                            label="Selected Activity"
-                            placeholder="Select an activity"
-                            icon="sparkles"
-                            :options="$activityOptions"
-                        />
+                        {{-- Address Information --}}
+                        <div class="form__row">
+                            <x-form.select
+                                name="region"
+                                label="Region"
+                                placeholder="Select your region"
+                                icon="map-pin"
+                                :options="$regionOptions"
+                                data-ph-region
+                            />
 
+                            <x-form.select
+                                name="province"
+                                label="Province"
+                                placeholder="Select region first"
+                                icon="map-pin"
+                                :options="[]"
+                                data-ph-province
+                                disabled
+                            />
+                        </div>
+
+                        <div class="form__row">
+                            <x-form.select
+                                name="city"
+                                label="City / Municipality"
+                                placeholder="Select province first"
+                                icon="home"
+                                :options="[]"
+                                data-ph-city
+                                disabled
+                            />
+
+                            <x-form.input
+                                name="barangay"
+                                label="Barangay (Optional)"
+                                placeholder="e.g. Brgy. Poblacion"
+                                icon="home"
+                                :required="false"
+                                maxlength="120"
+                            />
+                        </div>
+
+                        {{-- Club Information --}}
                         <x-form.select
                             name="club"
                             label="Club"
@@ -147,17 +222,16 @@
                             :options="$clubOptions"
                         />
                     </div>
-                    </div>
                 </fieldset>
 
                 <div class="form-step__actions">
                     <x-button type="button" size="lg" variant="primary" icon="arrow-right" class="form__submit" data-step-next>
-                        Continue to Payment
+                        Continue to Activities
                     </x-button>
                 </div>
                 </div>
 
-                {{-- ================= STEP 2: PAYMENT ================= --}}
+                {{-- ================= STEP 2: SELECTED ACTIVITIES (OPTIONAL) ================= --}}
                 <div class="form-step" data-form-step="2" role="group" aria-labelledby="step2-title" hidden>
                 <div class="step-summary" data-step-summary>
                     <div class="step-summary__info">
@@ -165,15 +239,83 @@
                         <strong class="step-summary__name" data-step-summary-name>—</strong>
                         <span class="step-summary__meta" data-step-summary-meta>—</span>
                     </div>
-                    <button type="button" class="step-summary__edit" data-step-back>
+                    <button type="button" class="step-summary__edit" data-step-goto="1">
+                        <x-icon name="edit" :size="14" />
+                        Edit
+                    </button>
+                </div>
+
+                <fieldset class="form-section">
+                    <legend class="form-section__legend" id="step2-title">
+                        <span class="form-section__num">2</span>
+                        Selected Activities
+                        <span class="field__optional">(Optional)</span>
+                    </legend>
+                    <p class="form-section__desc">Choose one or more event activities you plan to attend, or skip this step to proceed directly to payment.</p>
+
+                    <div class="form-section__body">
+                        <div class="field" data-field="activities">
+                            @if (count($activityOptions) > 0)
+                                <div class="activity-checks" role="group" aria-label="Selected Activities">
+                                    @foreach ($activityOptions as $option)
+                                        <label class="activity-check">
+                                            <input
+                                                type="checkbox"
+                                                name="activities[]"
+                                                value="{{ $option['value'] }}"
+                                                class="activity-check__input"
+                                                data-activity-checkbox
+                                                data-activity-label="{{ $option['name'] }}"
+                                            >
+                                            <span class="activity-check__box" aria-hidden="true">
+                                                <x-icon name="check" :size="13" />
+                                            </span>
+                                            <span class="activity-check__name">{{ $option['name'] }}</span>
+                                        </label>
+                                    @endforeach
+                                </div>
+                            @else
+                                <p class="activity-checks__empty">No active activities available right now. You may skip this step and continue to payment.</p>
+                            @endif
+
+                            <p id="activities-error" class="field__error" aria-live="polite"></p>
+                        </div>
+                    </div>
+                </fieldset>
+
+                <div class="form-step__actions form-step__actions--step2">
+                    <button type="button" class="btn btn--ghost btn--lg form-step__back" data-step-back>
+                        <x-icon name="arrow-left" :size="16" />
+                        <span class="btn__label">Back to Details</span>
+                    </button>
+                    <div class="form-step__actions-right">
+                        <button type="button" class="btn btn--ghost btn--lg" data-step-skip>
+                            <span class="btn__label">Skip</span>
+                        </button>
+                        <x-button type="button" size="lg" variant="primary" icon="arrow-right" class="form__submit" data-step-next>
+                            Continue to Payment
+                        </x-button>
+                    </div>
+                </div>
+                </div>
+
+                {{-- ================= STEP 3: PAYMENT ================= --}}
+                <div class="form-step" data-form-step="3" role="group" aria-labelledby="step3-title" hidden>
+                <div class="step-summary" data-step-summary>
+                    <div class="step-summary__info">
+                        <span class="step-summary__label">Registering as</span>
+                        <strong class="step-summary__name" data-step-summary-name>—</strong>
+                        <span class="step-summary__meta" data-step-summary-meta>—</span>
+                    </div>
+                    <button type="button" class="step-summary__edit" data-step-goto="1">
                         <x-icon name="edit" :size="14" />
                         Edit
                     </button>
                 </div>
 
                 <fieldset class="form-section" aria-describedby="payment-section-desc">
-                    <legend class="form-section__legend" id="step2-title">
-                        <span class="form-section__num">2</span>
+                    <legend class="form-section__legend" id="step3-title">
+                        <span class="form-section__num">3</span>
                         Payment Information
                     </legend>
 
@@ -196,6 +338,14 @@
                     </div>
 
                     {{-- Visually separated Bank Transfer & QR Payment Cards --}}
+                    @php
+                        $bankAccounts = $payment['bank_accounts'] ?? [[
+                            'account_name' => $payment['account_name'] ?? 'Lions Club',
+                            'bank_name' => $payment['bank_name'] ?? 'Bank Name',
+                            'account_number' => $payment['account_number'] ?? 'XXXX-XXXX-XXXX',
+                        ]];
+                        $qrImageUrl = $payment['qr_url'] ?? asset($payment['qr_image'] ?? 'images/payment-qr-placeholder.svg');
+                    @endphp
                     <div class="pay-grid">
                         <div class="pay-card">
                             <div class="pay-card__head">
@@ -206,26 +356,28 @@
                                 </div>
                             </div>
 
-                            <dl class="pay-details">
-                                <div class="pay-details__row">
-                                    <dt>Account Name</dt>
-                                    <dd>{{ $payment['account_name'] }}</dd>
-                                </div>
-                                <div class="pay-details__row">
-                                    <dt>Bank Name</dt>
-                                    <dd>{{ $payment['bank_name'] }}</dd>
-                                </div>
-                                <div class="pay-details__row">
-                                    <dt>Account Number</dt>
-                                    <dd class="pay-details__acct">
-                                        <span data-account-number>{{ $payment['account_number'] }}</span>
-                                        <button type="button" class="pay-copy" data-copy-account aria-label="Copy account number">
-                                            <x-icon name="copy" :size="14" />
-                                            <span data-copy-label>Copy</span>
-                                        </button>
-                                    </dd>
-                                </div>
-                            </dl>
+                            @foreach ($bankAccounts as $account)
+                                <dl class="pay-details" @if (! $loop->first) style="margin-top:14px; padding-top:14px; border-top:1px solid var(--border, #e2e8f0);" @endif>
+                                    <div class="pay-details__row">
+                                        <dt>Account Name</dt>
+                                        <dd>{{ $account['account_name'] }}</dd>
+                                    </div>
+                                    <div class="pay-details__row">
+                                        <dt>Bank Name</dt>
+                                        <dd>{{ $account['bank_name'] }}</dd>
+                                    </div>
+                                    <div class="pay-details__row">
+                                        <dt>Account Number</dt>
+                                        <dd class="pay-details__acct">
+                                            <span data-account-number>{{ $account['account_number'] }}</span>
+                                            <button type="button" class="pay-copy" data-copy-account aria-label="Copy account number">
+                                                <x-icon name="copy" :size="14" />
+                                                <span data-copy-label>Copy</span>
+                                            </button>
+                                        </dd>
+                                    </div>
+                                </dl>
+                            @endforeach
                         </div>
 
                         <div class="pay-card pay-card--qr">
@@ -244,8 +396,8 @@
                                 aria-label="Enlarge Lions Club payment QR code"
                             >
                                 <img
-                                    src="{{ asset($payment['qr_image']) }}"
-                                    alt="Placeholder Lions Club payment QR code"
+                                    src="{{ $qrImageUrl }}"
+                                    alt="Lions Club payment QR code"
                                     class="pay-qr-img"
                                     width="148"
                                     height="148"
@@ -367,7 +519,7 @@
                         <div class="form-step__actions form-step__actions--split">
                             <button type="button" class="btn btn--ghost btn--lg form-step__back" data-step-back>
                                 <x-icon name="arrow-left" :size="16" />
-                                <span class="btn__label">Back to Details</span>
+                                <span class="btn__label">Back to Activities</span>
                             </button>
                             <x-button type="submit" size="lg" variant="accent" icon="arrow-right" class="form__submit" data-submit-button>
                                 Submit Registration
@@ -391,8 +543,8 @@
 
             <div class="qr-modal__frame">
                 <img
-                    src="{{ asset($payment['qr_image']) }}"
-                    alt="Enlarged placeholder Lions Club payment QR code"
+                    src="{{ $payment['qr_url'] ?? asset($payment['qr_image'] ?? 'images/payment-qr-placeholder.svg') }}"
+                    alt="Enlarged Lions Club payment QR code"
                     width="260"
                     height="260"
                 >
@@ -424,4 +576,8 @@
             <x-button variant="primary" size="md" class="success__button" data-close-dialog>Close Preview</x-button>
         </div>
     </x-modal>
+
+    <script>
+        window.__PH_LOCATIONS__ = @json($phLocations);
+    </script>
 </section>

@@ -69,7 +69,8 @@ class ActivityManagementTest extends TestCase
         $landing->assertOk()
             ->assertSee('Community Vision Screening')
             ->assertSee('Free eye checkups and eyeglasses distribution for local residents.')
-            ->assertSee('<option value="'.$createdId.'">Community Vision Screening</option>', false);
+            ->assertSee('name="activities[]"', false)
+            ->assertSee('value="'.$createdId.'"', false);
     }
 
     public function test_creating_activity_validates_required_and_valid_fields(): void
@@ -141,8 +142,11 @@ class ActivityManagementTest extends TestCase
         // Must be rejected if submitted directly to POST /register
         $regResponse = $this->postJson(route('registration.store'), [
             'full_name' => 'Juan Dela Cruz',
+            'mobile_number' => '09171234567',
             'email' => 'juan@example.com',
-            'address' => '142 Rizal Avenue, Sample City',
+            'region' => 'NCR (National Capital Region)',
+            'province' => 'Metro Manila',
+            'city' => 'City of Makati',
             'activity' => $activity->id,
             'club' => $club->id,
             'payment_proof' => UploadedFile::fake()->image('receipt.png'),
@@ -150,7 +154,7 @@ class ActivityManagementTest extends TestCase
         ]);
 
         $regResponse->assertUnprocessable()
-            ->assertJsonValidationErrors(['activity']);
+            ->assertJsonValidationErrors(['activities.0']);
 
         // Re-enable activity -> visible again
         $this->actingAs($admin)->patchJson(route('portal.activities.status', $activity))
@@ -184,13 +188,16 @@ class ActivityManagementTest extends TestCase
 
         $this->postJson(route('registration.store'), [
             'full_name' => 'Maria Santos',
+            'mobile_number' => '09181234567',
             'email' => 'maria@example.com',
-            'address' => '88 Bonifacio St, North District',
+            'region' => 'NCR (National Capital Region)',
+            'province' => 'Metro Manila',
+            'city' => 'City of Manila',
             'activity' => $activity->id,
             'club' => $club->id,
             'payment_proof' => UploadedFile::fake()->image('receipt.png'),
             'terms' => '1',
-        ])->assertUnprocessable()->assertJsonValidationErrors(['activity']);
+        ])->assertUnprocessable()->assertJsonValidationErrors(['activities.0']);
     }
 
     public function test_council_and_guests_cannot_manage_activities(): void

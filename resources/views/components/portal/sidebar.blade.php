@@ -3,6 +3,7 @@
 @php
     $isAdmin = auth()->user()?->isAdmin() ?? false;
     $participantsExpanded = in_array($active, ['participants', 'participants-approved', 'participants-verification'], true);
+    $scannerExpanded = in_array($active, ['scanner', 'scanner-main-venue', 'scanner-activity'], true);
     $navItems = [
         [
             'key' => 'participants',
@@ -24,7 +25,25 @@
                 ],
             ],
         ],
-        ['key' => 'scanner', 'label' => 'QR Code Scanner', 'route' => 'portal.scanner', 'icon' => 'qr-code', 'adminOnly' => true],
+        [
+            'key' => 'scanner',
+            'label' => 'QR Code Scanner',
+            'icon' => 'qr-code',
+            'adminOnly' => true,
+            'expanded' => $scannerExpanded,
+            'children' => [
+                [
+                    'key' => 'scanner-main-venue',
+                    'label' => 'Main Check-in',
+                    'route' => 'portal.scanner.main-venue',
+                ],
+                [
+                    'key' => 'scanner-activity',
+                    'label' => 'Activity Check-in',
+                    'route' => 'portal.scanner',
+                ],
+            ],
+        ],
         ['key' => 'activities', 'label' => 'Activities', 'route' => 'portal.activities', 'icon' => 'sparkles', 'adminOnly' => true],
         ['key' => 'clubs', 'label' => 'Clubs', 'route' => 'portal.clubs', 'icon' => 'building', 'adminOnly' => false],
         ['key' => 'tickets', 'label' => 'Tickets', 'route' => 'portal.tickets', 'icon' => 'ticket', 'adminOnly' => false],
@@ -42,6 +61,16 @@
                 <span>Management Portal</span>
             </div>
         </a>
+        <button
+            type="button"
+            class="sidebar__collapse-btn"
+            aria-label="Collapse sidebar"
+            aria-expanded="true"
+            title="Collapse sidebar"
+            data-sidebar-collapse-toggle
+        >
+            <x-icon name="chevron-left" :size="16" class="sidebar__collapse-icon" />
+        </button>
         <button type="button" class="p-icon-btn sidebar__close" aria-label="Close navigation" data-sidebar-close>
             <x-icon name="x" :size="18" />
         </button>
@@ -59,6 +88,8 @@
                                 aria-expanded="{{ $item['expanded'] ? 'true' : 'false' }}"
                                 aria-controls="sidebar-submenu-{{ $item['key'] }}"
                                 data-sidebar-group-toggle="{{ $item['key'] }}"
+                                data-sidebar-tooltip="{{ $item['label'] }}"
+                                title="{{ $item['label'] }}"
                             >
                                 <x-icon :name="$item['icon']" :size="19" />
                                 <span class="sidebar__label">{{ $item['label'] }}</span>
@@ -74,7 +105,8 @@
                                 @foreach ($item['children'] as $child)
                                     @php
                                         $childActive = $active === $child['key']
-                                            || ($active === 'participants' && $child['key'] === 'participants-approved');
+                                            || ($active === 'participants' && $child['key'] === 'participants-approved')
+                                            || ($active === 'scanner' && $child['key'] === 'scanner-activity');
                                     @endphp
                                     <li>
                                         <a
@@ -82,7 +114,6 @@
                                             @class(['sidebar__sublink', 'is-active' => $childActive])
                                             @if ($childActive) aria-current="page" @endif
                                         >
-                                            <span class="sidebar__subdot" aria-hidden="true"></span>
                                             <span class="sidebar__label">{{ $child['label'] }}</span>
                                             @if (! empty($child['badge']))
                                                 <span class="sidebar__badge" data-sidebar-badge="{{ $child['badge'] }}" hidden>0</span>
@@ -98,6 +129,8 @@
                                 href="{{ route($item['route']) }}"
                                 @class(['sidebar__link', 'is-active' => $active === $item['key']])
                                 @if ($active === $item['key']) aria-current="page" @endif
+                                data-sidebar-tooltip="{{ $item['label'] }}"
+                                title="{{ $item['label'] }}"
                             >
                                 <x-icon :name="$item['icon']" :size="19" />
                                 <span class="sidebar__label">{{ $item['label'] }}</span>
@@ -113,7 +146,13 @@
     </nav>
 
     <div class="sidebar__foot">
-        <button type="button" class="sidebar__foot-link sidebar__foot-link--logout" data-portal-logout>
+        <button
+            type="button"
+            class="sidebar__foot-link sidebar__foot-link--logout"
+            data-portal-logout
+            data-sidebar-tooltip="Log Out"
+            title="Log Out"
+        >
             <x-icon name="log-out" :size="17" />
             <span>Log Out</span>
         </button>

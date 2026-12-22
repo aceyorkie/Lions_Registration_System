@@ -9,6 +9,7 @@
     $range = data_get($assignment ?? [], 'range', '000001–001000');
     $quantity = data_get($assignment ?? [], 'quantity', 1000);
     $totalAmount = data_get($assignment ?? [], 'totalAmount', '₱100,000');
+    $paymentDeadline = data_get($assignment ?? [], 'paymentDeadline');
     $paymentUrl = data_get($assignment ?? [], 'paymentUrl', url('/ticket-payment/sample'));
     $usePublicUrls = config('mail.default') === 'brevo';
     $logoPath = public_path('images/lions-logo.png');
@@ -39,6 +40,9 @@
                     <tr><td style="padding:10px 16px;border-top:1px dashed #e6ecf5;color:#6e7894;">Assigned Ticket Range</td><td align="right" style="padding:10px 16px;border-top:1px dashed #e6ecf5;font-weight:700;color:#0f1b3d;font-family:monospace;">{{ $range }}</td></tr>
                     <tr><td style="padding:10px 16px;border-top:1px dashed #e6ecf5;color:#6e7894;">Total Tickets</td><td align="right" style="padding:10px 16px;border-top:1px dashed #e6ecf5;font-weight:700;color:#0f1b3d;">{{ number_format((int) $quantity) }}</td></tr>
                     <tr><td style="padding:10px 16px;border-top:1px dashed #e6ecf5;color:#6e7894;">Total Amount to Pay</td><td align="right" style="padding:10px 16px;border-top:1px dashed #e6ecf5;font-weight:800;color:#00338d;font-size:16px;">{{ $totalAmount }}</td></tr>
+                    @if (filled($paymentDeadline))
+                        <tr><td style="padding:10px 16px;border-top:1px dashed #e6ecf5;color:#6e7894;">Payment Deadline</td><td align="right" style="padding:10px 16px;border-top:1px dashed #e6ecf5;font-weight:700;color:#b42318;">{{ $paymentDeadline }}</td></tr>
+                    @endif
                 </table>
                 <div style="text-align:center;margin:22px 0;">
                     <a href="{{ $paymentUrl }}" style="display:inline-block;padding:13px 26px;border-radius:999px;background:#ffc72c;color:#001f5c;font-weight:800;font-size:14.5px;text-decoration:none;">Pay &amp; Upload Proof of Payment</a>

@@ -8,6 +8,7 @@ use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Str;
 
@@ -51,11 +52,11 @@ class Activity extends Model
     }
 
     /**
-     * @return HasMany<Participant, $this>
+     * @return BelongsToMany<Participant, $this>
      */
-    public function participants(): HasMany
+    public function participants(): BelongsToMany
     {
-        return $this->hasMany(Participant::class, 'activity_id');
+        return $this->belongsToMany(Participant::class, 'activity_participant')->withTimestamps();
     }
 
     /**

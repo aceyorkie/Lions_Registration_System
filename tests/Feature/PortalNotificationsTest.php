@@ -8,7 +8,6 @@ use App\Models\Club;
 use App\Models\Participant;
 use App\Models\PortalNotification;
 use App\Models\TicketAllocation;
-use App\Models\TicketAssignment;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
@@ -33,8 +32,11 @@ class PortalNotificationsTest extends TestCase
         // Public participant registers
         $this->postJson(route('registration.store'), [
             'full_name' => 'Juan Dela Cruz',
+            'mobile_number' => '09171234567',
             'email' => 'juan@example.com',
-            'address' => '123 Rizal Ave, Manila',
+            'region' => 'NCR (National Capital Region)',
+            'province' => 'Metro Manila',
+            'city' => 'City of Manila',
             'activity' => $activity->id,
             'club' => $club->id,
             'payment_proof' => UploadedFile::fake()->image('receipt.png', 400, 400),
@@ -104,45 +106,31 @@ class PortalNotificationsTest extends TestCase
 
         $allocation = TicketAllocation::query()->firstOrFail();
 
-        // Council A assigns tickets to participant
-        $this->actingAs($councilA)
-            ->postJson(route('portal.tickets.assignments.store'), [
-                'participant_name' => 'Maria Clara',
-                'email' => 'maria@example.com',
-                'start_number' => 1,
-                'end_number' => 10,
-                'price_per_ticket' => 100,
-            ])
-            ->assertCreated();
-
-        $assignment = TicketAssignment::query()->firstOrFail();
-
-        // Participant uploads payment proof
-        $this->postJson(route('ticket.payment.submit', ['reference' => $assignment->payment_token]), [
+        // Council submits allocation payment proof & Admin approves it
+        $this->postJson(route('ticket.allocation.payment.submit', ['reference' => $allocation->payment_token]), [
             'method' => 'Bank Transfer',
-            'reference' => 'BT-881234',
-            'payment_proof' => UploadedFile::fake()->image('ticket-proof.png', 300, 300),
+            'reference' => 'BT-CCL-1001',
+            'payment_proof' => UploadedFile::fake()->image('council-proof.png', 300, 300),
         ])->assertOk();
 
-        // Admin approves ticket payment
         $this->actingAs($admin)
-            ->postJson(route('portal.tickets.assignments.approve', $assignment))
+            ->postJson(route('portal.tickets.allocations.approve', $allocation))
             ->assertOk();
 
-        // Admin & Council A both received all 4 ticket notifications
+        // Admin received allocation, council payment submitted, and council payment approved notifications
         $this->actingAs($admin)
             ->getJson(route('portal.notifications.index'))
             ->assertOk()
-            ->assertJsonPath('unreadCount', 4)
+            ->assertJsonPath('unreadCount', 3)
             ->assertJsonFragment(['type' => 'ticket_allocated'])
-            ->assertJsonFragment(['type' => 'ticket_assigned'])
-            ->assertJsonFragment(['type' => 'ticket_payment_submitted'])
-            ->assertJsonFragment(['type' => 'ticket_payment_approved']);
+            ->assertJsonFragment(['type' => 'council_ticket_payment_submitted'])
+            ->assertJsonFragment(['type' => 'council_ticket_payment_approved']);
 
+        // Council A received allocation and council payment approved notifications (2)
         $this->actingAs($councilA)
             ->getJson(route('portal.notifications.index'))
             ->assertOk()
-            ->assertJsonPath('unreadCount', 4);
+            ->assertJsonPath('unreadCount', 2);
 
         // Council B received NONE of Council A's ticket notifications
         $this->actingAs($councilB)

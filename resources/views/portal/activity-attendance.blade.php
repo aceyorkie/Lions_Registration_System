@@ -11,8 +11,8 @@
             <div class="chk-active-bar__top">
                 <div class="chk-active-bar__left">
                     <div class="chk-active-bar__title-wrap">
-                        <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
-                            <h2 class="p-card__title" id="att-mon-title" style="font-size:19px;">{{ $activity->name }} — Attendance Monitoring</h2>
+                        <div class="chk-active-bar__heading">
+                            <h2 class="p-card__title" id="att-mon-title">{{ $activity->name }} — Attendance Monitoring</h2>
                             <span id="att-mon-status"></span>
                         </div>
                         <div class="chk-active-bar__meta">
@@ -22,7 +22,7 @@
                     </div>
                 </div>
 
-                <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+                <div class="chk-active-bar__actions">
                     <a href="{{ route('portal.activities') }}" class="p-btn p-btn--ghost p-btn--sm">
                         <x-icon name="arrow-left" :size="15" />
                         Back to Activities
@@ -31,7 +31,7 @@
                         <x-icon name="refresh" :size="15" />
                         Refresh
                     </button>
-                    <button type="button" class="p-btn p-btn--primary p-btn--sm" id="btn-print-attendance">
+                    <button type="button" class="p-btn p-btn--primary p-btn--sm chk-active-bar__primary-btn" id="btn-print-attendance">
                         <x-icon name="printer" :size="15" />
                         Print Attendance
                     </button>
@@ -40,7 +40,7 @@
         </section>
 
         {{-- 3 Clean Attendance Summary KPI Cards --}}
-        <section class="p-grid p-grid--3" aria-label="Activity Attendance Summary">
+        <section class="p-grid p-grid--3 kpi-grid kpi-grid--3" aria-label="Activity Attendance Summary">
             <x-portal.kpi-card label="Total Participants" icon="users" tone="blue" key="att_total" meta="Registered" />
             <x-portal.kpi-card label="Checked In" icon="check-circle" tone="green" key="att_checked_in" meta="Verified at venue" />
             <x-portal.kpi-card label="Not Checked In" icon="clock" tone="amber" key="att_remaining" meta="Pending arrival" />

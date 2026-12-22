@@ -38,7 +38,7 @@ class ParticipantRegistrationConfirmed extends Mailable
      */
     public function content(): Content
     {
-        $this->participantRecord->loadMissing(['activity', 'club']);
+        $this->participantRecord->loadMissing(['activities', 'activity', 'club']);
 
         return new Content(
             view: 'emails.registration-confirmed',
@@ -46,7 +46,9 @@ class ParticipantRegistrationConfirmed extends Mailable
                 'participant' => [
                     'full_name' => $this->participantRecord->full_name,
                     'email' => $this->participantRecord->email,
-                    'activity' => $this->participantRecord->activity?->name ?? 'Unavailable Activity',
+                    'mobile_number' => $this->participantRecord->mobile_number,
+                    'address' => $this->participantRecord->formattedAddress(),
+                    'activity' => $this->participantRecord->formattedActivities(),
                     'club' => $this->participantRecord->club?->name ?? 'Unavailable Club',
                     'reference' => $this->participantRecord->reference,
                     'qr_token' => $this->participantRecord->qr_token,

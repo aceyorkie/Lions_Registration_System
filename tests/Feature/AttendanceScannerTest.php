@@ -216,4 +216,133 @@ class AttendanceScannerTest extends TestCase
 
         $this->assertDatabaseCount('attendances', 0);
     }
+
+    public function test_main_venue_checkin_works_without_activity_and_prevents_duplicates(): void
+    {
+        $admin = User::factory()->admin()->create();
+        $club = Club::factory()->create();
+
+        // Participant registered with NO activities selected
+        $participant = Participant::factory()->approved()->create([
+            'full_name' => 'General Attendee',
+            'activity_id' => null,
+            'club_id' => $club->id,
+            'qr_token' => 'LCQR-MAIN-1111-2222',
+        ]);
+
+        // Verify in Main Venue mode -> eligible without selecting any activity
+        $this->actingAs($admin)
+            ->postJson(route('portal.scanner.verify'), [
+                'attendance_type' => Attendance::TYPE_MAIN_VENUE,
+                'qr_token' => $participant->qr_token,
+            ])
+            ->assertOk()
+            ->assertJsonPath('status', 'eligible');
+
+        // Confirm Main Venue check-in -> recorded once with attendance_type = main_venue & activity_id = null
+        $this->actingAs($admin)
+            ->postJson(route('portal.scanner.check-in'), [
+                'attendance_type' => Attendance::TYPE_MAIN_VENUE,
+                'qr_token' => $participant->qr_token,
+            ])
+            ->assertCreated()
+            ->assertJsonPath('status', 'checked_in')
+            ->assertJsonPath('attendance.attendanceType', Attendance::TYPE_MAIN_VENUE)
+            ->assertJsonPath('attendance.attendanceTypeLabel', 'Main Venue');
+
+        $this->assertDatabaseHas('attendances', [
+            'participant_id' => $participant->id,
+            'attendance_type' => Attendance::TYPE_MAIN_VENUE,
+            'activity_id' => null,
+            'unique_scope' => Attendance::TYPE_MAIN_VENUE,
+        ]);
+
+        // Second Main Venue scan -> blocked with 409 Conflict
+        $this->actingAs($admin)
+            ->postJson(route('portal.scanner.check-in'), [
+                'attendance_type' => Attendance::TYPE_MAIN_VENUE,
+                'qr_token' => $participant->qr_token,
+            ])
+            ->assertConflict()
+            ->assertJsonPath('status', 'already_checked_in');
+
+        $this->assertDatabaseCount('attendances', 1);
+    }
+
+    public function test_same_participant_qr_supports_main_venue_and_multiple_activities_while_rejecting_ticket_qr(): void
+    {
+        $admin = User::factory()->admin()->create();
+        $club = Club::factory()->create();
+        $activityA = Activity::factory()->create(['code' => 'ACT-S01', 'name' => 'Medical Mission', 'venue' => 'Hall A']);
+        $activityB = Activity::factory()->create(['code' => 'ACT-S02', 'name' => 'Tree Planting', 'venue' => 'Park B']);
+        $activityC = Activity::factory()->create(['code' => 'ACT-S03', 'name' => 'Unregistered Forum', 'venue' => 'Hall C']);
+
+        $participant = Participant::factory()->approved()->create([
+            'full_name' => 'Dual Checkpoint Lion',
+            'activity_id' => $activityA->id,
+            'club_id' => $club->id,
+            'qr_token' => 'LCQR-DUAL-3333-4444',
+        ]);
+        $participant->activities()->sync([$activityA->id, $activityB->id]);
+
+        // Ticket QR format is strictly rejected in both modes
+        $this->actingAs($admin)
+            ->postJson(route('portal.scanner.verify'), [
+                'attendance_type' => Attendance::TYPE_MAIN_VENUE,
+                'qr_token' => 'LCR-000001-14UGV6|ASN-2026-001|000001',
+            ])
+            ->assertUnprocessable()
+            ->assertJsonPath('status', 'invalid');
+
+        // 1. Check in at Main Venue
+        $this->actingAs($admin)
+            ->postJson(route('portal.scanner.check-in'), [
+                'attendance_type' => Attendance::TYPE_MAIN_VENUE,
+                'qr_token' => $participant->qr_token,
+            ])
+            ->assertCreated();
+
+        // 2. Check in at Activity A and Activity B using the SAME participant QR code
+        $this->actingAs($admin)
+            ->postJson(route('portal.scanner.check-in'), [
+                'attendance_type' => Attendance::TYPE_ACTIVITY,
+                'activity_id' => $activityA->id,
+                'qr_token' => $participant->qr_token,
+            ])
+            ->assertCreated();
+
+        $this->actingAs($admin)
+            ->postJson(route('portal.scanner.check-in'), [
+                'attendance_type' => Attendance::TYPE_ACTIVITY,
+                'activity_id' => $activityB->id,
+                'qr_token' => $participant->qr_token,
+            ])
+            ->assertCreated();
+
+        // 3. Activity C (not registered) is rejected
+        $this->actingAs($admin)
+            ->postJson(route('portal.scanner.check-in'), [
+                'attendance_type' => Attendance::TYPE_ACTIVITY,
+                'activity_id' => $activityC->id,
+                'qr_token' => $participant->qr_token,
+            ])
+            ->assertUnprocessable()
+            ->assertJsonPath('status', 'not_registered');
+
+        $this->assertDatabaseCount('attendances', 3);
+
+        // Activity A monitoring shows only Activity A check-in (not Main Venue)
+        $this->actingAs($admin)
+            ->getJson(route('portal.activities.attendance', ['activity' => $activityA->code]))
+            ->assertOk()
+            ->assertJsonPath('summary.checkedIn', 1)
+            ->assertJsonCount(1, 'participants');
+
+        // Reports accurately distinguishes main venue vs activity check-ins
+        $this->actingAs($admin)
+            ->getJson(route('portal.reports'))
+            ->assertOk()
+            ->assertJsonPath('summary.mainVenueCheckedInCount', 1)
+            ->assertJsonPath('summary.activityCheckedInCount', 2);
+    }
 }

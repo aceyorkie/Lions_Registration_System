@@ -166,6 +166,71 @@
         $$('[data-sidebar-open]').forEach((btn) => btn.addEventListener('click', () => shell.classList.add('is-sidebar-open')));
         $$('[data-sidebar-close]').forEach((btn) => btn.addEventListener('click', () => shell.classList.remove('is-sidebar-open')));
 
+        // Desktop collapsible sidebar with persistent state + tooltips
+        const SIDEBAR_STORAGE_KEY = 'lions_portal_sidebar_collapsed';
+        const collapseBtn = $('[data-sidebar-collapse-toggle]');
+        const isSidebarCollapsed = () => document.documentElement.dataset.sidebarCollapsed === 'true' && window.innerWidth > 960;
+
+        const tooltipEl = document.createElement('div');
+        tooltipEl.className = 'sidebar-tooltip';
+        tooltipEl.setAttribute('role', 'tooltip');
+        document.body.appendChild(tooltipEl);
+
+        const hideSidebarTooltip = () => {
+            tooltipEl.classList.remove('is-visible');
+        };
+
+        const showSidebarTooltip = (target) => {
+            if (!isSidebarCollapsed()) return;
+            const text = target.dataset.sidebarTooltip;
+            if (!text) return;
+            tooltipEl.textContent = text;
+            const rect = target.getBoundingClientRect();
+            tooltipEl.style.left = `${rect.right + 12}px`;
+            tooltipEl.style.top = `${rect.top + rect.height / 2 - tooltipEl.offsetHeight / 2}px`;
+            tooltipEl.classList.add('is-visible');
+        };
+
+        const applySidebarCollapsed = (collapsed) => {
+            if (collapsed) {
+                document.documentElement.dataset.sidebarCollapsed = 'true';
+            } else {
+                delete document.documentElement.dataset.sidebarCollapsed;
+            }
+            if (collapseBtn) {
+                collapseBtn.setAttribute('aria-expanded', String(!collapsed));
+                const label = collapsed ? 'Expand sidebar' : 'Collapse sidebar';
+                collapseBtn.setAttribute('aria-label', label);
+                collapseBtn.setAttribute('title', label);
+            }
+            hideSidebarTooltip();
+            try {
+                localStorage.setItem(SIDEBAR_STORAGE_KEY, collapsed ? '1' : '0');
+            } catch {}
+        };
+
+        // Sync initial button attributes with restored state
+        if (collapseBtn) {
+            const initialCollapsed = document.documentElement.dataset.sidebarCollapsed === 'true';
+            collapseBtn.setAttribute('aria-expanded', String(!initialCollapsed));
+            const initialLabel = initialCollapsed ? 'Expand sidebar' : 'Collapse sidebar';
+            collapseBtn.setAttribute('aria-label', initialLabel);
+            collapseBtn.setAttribute('title', initialLabel);
+
+            collapseBtn.addEventListener('click', () => {
+                applySidebarCollapsed(document.documentElement.dataset.sidebarCollapsed !== 'true');
+            });
+        }
+
+        $$('[data-sidebar-tooltip]').forEach((item) => {
+            item.addEventListener('mouseenter', () => showSidebarTooltip(item));
+            item.addEventListener('mouseleave', hideSidebarTooltip);
+            item.addEventListener('focus', () => showSidebarTooltip(item));
+            item.addEventListener('blur', hideSidebarTooltip);
+        });
+        window.addEventListener('scroll', hideSidebarTooltip, true);
+        window.addEventListener('resize', hideSidebarTooltip);
+
         // Expandable sidebar menu groups
         $$('[data-sidebar-group-toggle]').forEach((toggleBtn) => {
             toggleBtn.addEventListener('click', () => {
@@ -173,6 +238,13 @@
                 const group = $(`[data-sidebar-group="${key}"]`);
                 const submenu = $(`[data-sidebar-submenu="${key}"]`);
                 if (!group || !submenu) return;
+                if (isSidebarCollapsed()) {
+                    applySidebarCollapsed(false);
+                    submenu.hidden = false;
+                    group.classList.add('is-open');
+                    toggleBtn.setAttribute('aria-expanded', 'true');
+                    return;
+                }
                 const willOpen = submenu.hidden;
                 submenu.hidden = !willOpen;
                 group.classList.toggle('is-open', willOpen);
@@ -620,6 +692,14 @@
     const initScanner = (session) => {
         const serverPayload = window.__PORTAL_SCANNER__ || null;
         const state = {
+            mainVenue: serverPayload?.mainVenue || {
+                name: 'Main Venue Attendance',
+                venue: 'Main Event Venue',
+                schedule: 'Main Event Check-in',
+                status: 'Active',
+                expectedCount: 0,
+                checkedInCount: 0,
+            },
             activities: Array.isArray(serverPayload?.activities) ? serverPayload.activities : [],
             attendanceRecords: Array.isArray(serverPayload?.attendanceRecords) ? serverPayload.attendanceRecords : [],
             endpoints: serverPayload?.endpoints || {
@@ -671,6 +751,7 @@
         const camSelect = $('#scanner-camera-select');
         const btnSwitchCam = $('#btn-switch-camera');
 
+        let activeMode = serverPayload?.mode === 'main_venue' ? 'main_venue' : 'activity'; // 'main_venue' | 'activity'
         let selectedActivityId = null;
         let activeParticipant = null;
         let activeQrToken = null;
@@ -740,7 +821,7 @@
             $('#scanner-detail-activities-tbody').innerHTML = records.length
                 ? records.map((rec) => `
                     <tr>
-                        <td><span class="p-table__primary">${esc(rec.activityName)}</span></td>
+                        <td><span class="p-table__primary">${esc(rec.activityName)}</span> <span class="p-badge ${rec.attendanceType === 'main_venue' ? 'p-badge--blue' : 'p-badge--muted'}" style="margin-left:6px;">${esc(rec.attendanceTypeLabel || (rec.attendanceType === 'main_venue' ? 'Main Venue' : 'Activity'))}</span></td>
                         <td>${esc(rec.venue || 'Venue TBA')}</td>
                         <td>${Store.statusBadge(rec.status || 'Checked In')}</td>
                         <td>${esc(rec.date)} · ${esc(rec.time)}</td>
@@ -751,8 +832,30 @@
             openDialog($('#scanner-detail-dialog'));
         };
 
-        /* ---------- VIEW A: Activity Overview, Selector & Attendance History ---------- */
+        /* ---------- VIEW A: Attendance Mode, Activity Selector & History ---------- */
         const syncSelectedActivityPreview = () => {
+            const actField = $('#chk-activity-field');
+            const mainField = $('#chk-main-venue-field');
+            const heading = $('#chk-selector-heading');
+
+            $$('[data-scanner-mode]').forEach((tab) => {
+                const isSelected = tab.dataset.scannerMode === activeMode;
+                tab.classList.toggle('is-active', isSelected);
+                tab.setAttribute('aria-selected', String(isSelected));
+            });
+
+            if (actField) actField.hidden = activeMode === 'main_venue';
+            if (mainField) mainField.hidden = activeMode !== 'main_venue';
+
+            if (activeMode === 'main_venue') {
+                if (heading) heading.textContent = 'Main Venue General Check-in';
+                if (venueReadonly) venueReadonly.value = state.mainVenue.venue || 'Main Event Venue';
+                if (statusWrap) statusWrap.innerHTML = Store.statusBadge('Active');
+                if (schedEl) schedEl.textContent = state.mainVenue.schedule || 'Main Event Check-in';
+                return;
+            }
+
+            if (heading) heading.textContent = 'Select Activity & Venue for Check-in';
             if (!actSelect) return;
             const currentVal = actSelect.value || selectedActivityId || state.activities[0]?.id || '';
             actSelect.innerHTML = state.activities.length
@@ -803,14 +906,17 @@
 
         const renderAttendanceHistory = () => {
             const q = ($('#chk-hist-search')?.value || '').trim().toLowerCase();
+            const typeFilter = $('#chk-hist-type')?.value || '';
             const actId = $('#chk-hist-activity')?.value || '';
             const venue = $('#chk-hist-venue')?.value || '';
             const date = $('#chk-hist-date')?.value || '';
 
             const records = state.attendanceRecords.filter((r) => {
+                if ((r.attendanceType || 'activity') !== activeMode) return false;
                 if (q && !(r.participantName.toLowerCase().includes(q) || r.participantId.toLowerCase().includes(q) || r.id.toLowerCase().includes(q))) {
                     return false;
                 }
+                if (typeFilter && (r.attendanceType || 'activity') !== typeFilter) return false;
                 if (actId && String(r.activityId) !== String(actId)) return false;
                 if (venue && r.venue !== venue) return false;
                 if (date && r.date !== date) return false;
@@ -830,7 +936,11 @@
                                 </button>
                             </td>
                             <td><span class="p-table__id">${esc(r.participantId)}</span></td>
-                            <td>${esc(r.activityName)}</td>
+                            <td>
+                                ${r.attendanceType === 'main_venue'
+                                    ? '<span class="p-badge p-badge--blue">Main Venue</span>'
+                                    : esc(r.activityName)}
+                            </td>
                             <td>${esc(r.venue)}</td>
                             <td style="white-space:nowrap;">${esc(r.date)}</td>
                             <td style="white-space:nowrap;">${esc(r.time)}</td>
@@ -851,22 +961,32 @@
             renderAttendanceHistory();
         };
 
-        /* ---------- VIEW B: Active Activity Header & Scoped Live Log ---------- */
+        /* ---------- VIEW B: Active Scanner Context & Scoped Live Log ---------- */
         const renderActiveContext = () => {
-            if (!selectedActivityId) return;
-            const act = findActivity(selectedActivityId);
-            if (!act) return;
+            let scopedRecords = [];
+            if (activeMode === 'main_venue') {
+                $('#active-scan-activity').textContent = state.mainVenue.name || 'Main Venue Attendance';
+                $('#active-scan-venue').textContent = state.mainVenue.venue || 'Main Event Venue';
+                $('#active-scan-schedule').textContent = state.mainVenue.schedule || 'Main Event Check-in';
+                $('#active-scan-status').innerHTML = '<span class="p-badge p-badge--blue">Main Venue</span>';
+                $('#active-log-title').textContent = 'Checked-in Participants — Main Venue';
+                scopedRecords = state.attendanceRecords.filter((r) => r.attendanceType === 'main_venue');
+            } else {
+                if (!selectedActivityId) return;
+                const act = findActivity(selectedActivityId);
+                if (!act) return;
 
-            $('#active-scan-activity').textContent = act.name;
-            $('#active-scan-venue').textContent = act.venue || 'Venue TBA';
-            $('#active-scan-schedule').textContent = act.schedule || 'Schedule TBA';
-            $('#active-scan-status').innerHTML = Store.statusBadge(act.status || 'Active');
-            $('#active-log-title').textContent = `Checked-in Participants — ${act.name}`;
+                $('#active-scan-activity').textContent = act.name;
+                $('#active-scan-venue').textContent = act.venue || 'Venue TBA';
+                $('#active-scan-schedule').textContent = act.schedule || 'Schedule TBA';
+                $('#active-scan-status').innerHTML = Store.statusBadge(act.status || 'Active');
+                $('#active-log-title').textContent = `Checked-in Participants — ${act.name}`;
+                scopedRecords = state.attendanceRecords.filter((r) => r.attendanceType !== 'main_venue' && String(r.activityId) === String(selectedActivityId));
+            }
 
-            const actRecords = state.attendanceRecords.filter((r) => String(r.activityId) === String(selectedActivityId));
             const tbody = $('#scanner-log-tbody');
             if (!tbody) return;
-            activeLogPager.render(actRecords, (slice) => {
+            activeLogPager.render(scopedRecords, (slice) => {
                 tbody.innerHTML = slice.length
                     ? slice.map((r) => `
                         <tr>
@@ -883,7 +1003,7 @@
                             <td>${Store.statusBadge(r.status)}</td>
                         </tr>
                     `).join('')
-                    : '<tr><td colspan="7" class="p-table__empty">No participants checked in for this activity yet.</td></tr>';
+                    : `<tr><td colspan="7" class="p-table__empty">${activeMode === 'main_venue' ? 'No participants checked in at the Main Venue yet.' : 'No participants checked in for this activity yet.'}</td></tr>`;
 
                 $$('[data-active-participant]').forEach((btn) => {
                     btn.addEventListener('click', () => openParticipantHistoryModal(btn.dataset.activeParticipant));
@@ -1136,7 +1256,7 @@
         };
 
         const verifyQrTokenWithServer = async (rawValue) => {
-            if (!selectedActivityId) {
+            if (activeMode === 'activity' && !selectedActivityId) {
                 Store.toast('Please select an activity before scanning.', 'warning');
                 return;
             }
@@ -1147,10 +1267,14 @@
             setBanner('idle', 'Verifying QR Code…', 'Checking participant eligibility with the server.');
 
             try {
-                const { payload } = await apiPost(state.endpoints.verify, {
-                    activity_id: Number(selectedActivityId),
+                const body = {
+                    attendance_type: activeMode,
                     qr_token: tokenToSend,
-                });
+                };
+                if (activeMode === 'activity') {
+                    body.activity_id = Number(selectedActivityId);
+                }
+                const { payload } = await apiPost(state.endpoints.verify, body);
                 renderVerificationResult(payload, tokenToSend);
             } catch {
                 activeParticipant = null;
@@ -1173,7 +1297,7 @@
 
         const handleDecodedQr = (rawValue) => {
             const normalizedRaw = String(rawValue || '').trim();
-            if (!normalizedRaw || !selectedActivityId) return false;
+            if (!normalizedRaw || (activeMode === 'activity' && !selectedActivityId)) return false;
 
             const now = Date.now();
             if (normalizedRaw === lastDetectedRaw && now - lastDetectedAt < 4000) {
@@ -1313,12 +1437,25 @@
             }
         };
 
+        const openMainVenueScanner = () => {
+            activeMode = 'main_venue';
+            selectedActivityId = null;
+            if (overviewView) overviewView.hidden = true;
+            if (activeView) activeView.hidden = false;
+            activeLogPager.reset();
+            clearVerification(false);
+            renderActiveContext();
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+            startCamera(activeDeviceId);
+        };
+
         const openActivityScanner = (activityId) => {
             const act = findActivity(activityId);
             if (!act) {
                 Store.toast('Please select an activity before opening the QR scanner.', 'warning');
                 return;
             }
+            activeMode = 'activity';
             selectedActivityId = String(act.id);
             if (actSelect) actSelect.value = selectedActivityId;
             if (overviewView) overviewView.hidden = true;
@@ -1339,19 +1476,23 @@
             window.scrollTo({ top: 0, behavior: 'smooth' });
         };
 
-        /* ---------- Confirm Activity Check-in (Database-Backed) ---------- */
+        /* ---------- Confirm Main Venue or Activity Check-in (Database-Backed) ---------- */
         const confirmActivityCheckin = async () => {
-            if (!activeQrToken || !selectedActivityId || isSubmittingCheckin) return;
+            if (!activeQrToken || (activeMode === 'activity' && !selectedActivityId) || isSubmittingCheckin) return;
 
             isSubmittingCheckin = true;
             const btnCheckIn = $('#btn-confirm-checkin');
             if (btnCheckIn) btnCheckIn.disabled = true;
 
             try {
-                const { ok, payload } = await apiPost(state.endpoints.checkIn, {
-                    activity_id: Number(selectedActivityId),
+                const body = {
+                    attendance_type: activeMode,
                     qr_token: activeQrToken,
-                });
+                };
+                if (activeMode === 'activity') {
+                    body.activity_id = Number(selectedActivityId);
+                }
+                const { ok, payload } = await apiPost(state.endpoints.checkIn, body);
 
                 if (!ok) {
                     renderVerificationResult(payload, activeQrToken);
@@ -1361,9 +1502,13 @@
                 const rec = payload.attendance;
                 if (rec) {
                     state.attendanceRecords.unshift(rec);
-                    const act = findActivity(selectedActivityId);
-                    if (act) {
-                        act.checkedInCount = (act.checkedInCount || 0) + 1;
+                    if (activeMode === 'main_venue') {
+                        state.mainVenue.checkedInCount = (state.mainVenue.checkedInCount || 0) + 1;
+                    } else {
+                        const act = findActivity(selectedActivityId);
+                        if (act) {
+                            act.checkedInCount = (act.checkedInCount || 0) + 1;
+                        }
                     }
                 }
                 if (payload.participant) {
@@ -1396,8 +1541,19 @@
         };
 
         /* ---------- Event Listeners ---------- */
+        $$('[data-scanner-mode]').forEach((tab) => {
+            tab.addEventListener('click', () => {
+                activeMode = tab.dataset.scannerMode === 'main_venue' ? 'main_venue' : 'activity';
+                syncSelectedActivityPreview();
+            });
+        });
+
         actSelect?.addEventListener('change', () => syncSelectedActivityPreview());
         $('#btn-open-qr-scanner')?.addEventListener('click', () => {
+            if (activeMode === 'main_venue') {
+                openMainVenueScanner();
+                return;
+            }
             const chosenId = actSelect?.value;
             if (!chosenId) {
                 Store.toast('Please select an activity first.', 'warning');
@@ -1461,7 +1617,7 @@
         const histFilterBtn = $('#btn-chk-hist-filters');
         const histAdvPanel = $('#chk-hist-adv-filters');
         const histFilterCount = $('#chk-hist-filter-count');
-        const histFilterSelectors = ['#chk-hist-activity', '#chk-hist-venue', '#chk-hist-date'];
+        const histFilterSelectors = ['#chk-hist-type', '#chk-hist-activity', '#chk-hist-venue', '#chk-hist-date'];
 
         const updateHistFilterBadge = () => {
             if (!histFilterCount) return;
@@ -1756,7 +1912,7 @@
                     || p.id.toLowerCase().includes(q)
                     || (p.qr?.token || '').toLowerCase().includes(q)
                 )) return false;
-                if (act && p.activityId !== act) return false;
+                if (act && !(Array.isArray(p.activityIds) ? p.activityIds.map(String).includes(String(act)) : String(p.activityId) === String(act))) return false;
                 if (club && p.clubId !== club) return false;
                 if (emailStatus && (p.emailConfirmation?.status || 'Pending') !== emailStatus) return false;
                 if (date && p.registeredAt !== date) return false;
@@ -1906,7 +2062,12 @@
 
             $('#review-participant-info').innerHTML = `
                 <div class="detail-row"><dt>Email</dt><dd>${esc(p.email)}</dd></div>
-                <div class="detail-row"><dt>Address</dt><dd>${esc(p.address)}</dd></div>
+                ${p.mobileNumber ? `<div class="detail-row"><dt>Mobile Number</dt><dd>${esc(p.mobileNumber)}</dd></div>` : ''}
+                ${p.region ? `<div class="detail-row"><dt>Region</dt><dd>${esc(p.region)}</dd></div>` : ''}
+                ${p.province ? `<div class="detail-row"><dt>Province</dt><dd>${esc(p.province)}</dd></div>` : ''}
+                ${p.city ? `<div class="detail-row"><dt>City / Municipality</dt><dd>${esc(p.city)}</dd></div>` : ''}
+                ${p.barangay ? `<div class="detail-row"><dt>Barangay</dt><dd>${esc(p.barangay)}</dd></div>` : ''}
+                ${!p.region ? `<div class="detail-row"><dt>Address</dt><dd>${esc(p.address)}</dd></div>` : ''}
                 <div class="detail-row"><dt>Activity</dt><dd>${esc(p.activityName || actMap[p.activityId] || p.activityId)}</dd></div>
                 <div class="detail-row"><dt>Club</dt><dd>${esc(p.clubName || clubMap[p.clubId] || p.clubId)}</dd></div>
                 <div class="detail-row"><dt>Registered</dt><dd>${esc(p.registeredAt)}</dd></div>
@@ -2159,6 +2320,7 @@
             const form = $('#edit-participant-form');
             form.elements.id.value = p.id;
             form.elements.fullName.value = p.fullName;
+            if (form.elements.mobileNumber) form.elements.mobileNumber.value = p.mobileNumber || '';
             form.elements.email.value = p.email;
             form.elements.address.value = p.address;
             form.elements.activityId.value = p.activityId;
@@ -2247,6 +2409,7 @@
             try {
                 const { ok, payload } = await apiRequest(p.endpoints.update, 'PUT', {
                     full_name: form.elements.fullName.value.trim(),
+                    mobile_number: form.elements.mobileNumber ? form.elements.mobileNumber.value.trim() : '',
                     email: form.elements.email.value.trim(),
                     address: form.elements.address.value.trim(),
                     activity: form.elements.activityId.value,
@@ -2320,9 +2483,9 @@
             const actMap = Object.fromEntries(data.activities.map((a) => [a.id, a.name]));
             const clubMap = Object.fromEntries(data.clubs.map((c) => [c.id, c.name]));
             const rows = getFiltered().map((p) => [
-                p.id, p.fullName, p.email, p.address, p.activityName || actMap[p.activityId] || p.activityId, p.clubName || clubMap[p.clubId] || p.clubId, p.paymentStatus, p.qr?.status || 'Not Generated', p.qr?.token || '', p.emailConfirmation?.status || 'Pending', p.registeredAt,
+                p.id, p.fullName, p.mobileNumber || '', p.email, p.region || '', p.province || '', p.city || '', p.barangay || '', p.address, p.activityName || actMap[p.activityId] || p.activityId, p.clubName || clubMap[p.clubId] || p.clubId, p.paymentStatus, p.qr?.status || 'Not Generated', p.qr?.token || '', p.emailConfirmation?.status || 'Pending', p.registeredAt,
             ]);
-            Store.downloadCsv('lions-participants.csv', ['Registration ID', 'Full Name', 'Email', 'Address', 'Selected Activity', 'Club', 'Payment Status', 'QR Status', 'QR Token', 'Email Status', 'Registration Date'], rows);
+            Store.downloadCsv('lions-participants.csv', ['Registration ID', 'Full Name', 'Mobile Number', 'Email', 'Region', 'Province', 'City / Municipality', 'Barangay', 'Address', 'Selected Activity', 'Club', 'Payment Status', 'QR Status', 'QR Token', 'Email Status', 'Registration Date'], rows);
             Store.toast(`Exported ${rows.length} participant records to CSV.`, 'success');
         });
 
@@ -2849,7 +3012,8 @@
         const state = serverPayload
             ? {
                 clubs: Array.isArray(serverPayload.clubs) ? serverPayload.clubs : [],
-                storeUrl: serverPayload.storeUrl || '/portal/clubs',
+                canCreate: Boolean(serverPayload.canCreate),
+                storeUrl: serverPayload.storeUrl || null,
             }
             : null;
         const csrfToken = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '';
@@ -2979,7 +3143,14 @@
                 form.elements.id.value = item.id;
                 form.elements.name.value = item.name;
                 form.elements.description.value = item.description || '';
-                form.elements.council.value = item.council || '';
+                const councilSel = form.elements.council;
+                if (item.council && ![...councilSel.options].some((o) => o.value === item.council)) {
+                    const opt = document.createElement('option');
+                    opt.value = item.council;
+                    opt.textContent = item.council;
+                    councilSel.appendChild(opt);
+                }
+                councilSel.value = item.council || '';
                 form.elements.status.value = item.status;
                 openDialog($('#club-form-dialog'));
             } else if (action === 'delete') {
@@ -3079,11 +3250,15 @@
         };
 
         $('#btn-add-club')?.addEventListener('click', () => {
+            if (!state?.canCreate) return;
             const form = $('#club-form');
             form.reset();
             form.elements.id.value = '';
-            if (session.role === 'council' && session.council) {
-                form.elements.council.value = session.council;
+            if (session.role === 'council' && session.name) {
+                const councilSel = form.elements.council;
+                if ([...councilSel.options].some((o) => o.value === session.name)) {
+                    councilSel.value = session.name;
+                }
             }
             $('#club-dialog-title').textContent = 'Add New Club';
             openDialog($('#club-form-dialog'));
@@ -3094,7 +3269,11 @@
             const form = e.target;
             const id = form.elements.id.value;
             const existing = id ? findClub(id) : null;
-            const url = existing?.endpoints?.update || state?.storeUrl || '/portal/clubs';
+            if (!existing && (!state?.canCreate || !state?.storeUrl)) {
+                Store.toast('Only Council accounts can add new clubs.', 'danger');
+                return;
+            }
+            const url = existing?.endpoints?.update || state?.storeUrl;
             const method = existing ? 'PUT' : 'POST';
 
             const submitBtn = form.querySelector('button[type="submit"]');
@@ -3213,20 +3392,20 @@
             return data.participants.filter((p) => {
                 if (from && p.registeredAt < from) return false;
                 if (to && p.registeredAt > to) return false;
-                if (act && String(p.activityId) !== act) return false;
+                if (act && !(Array.isArray(p.activityIds) ? p.activityIds.map(String).includes(String(act)) : String(p.activityId) === String(act))) return false;
                 if (club && String(p.clubId) !== club) return false;
                 return true;
             });
         };
 
-        const getFilteredAssignments = (data) => {
+        const getFilteredAllocations = (data) => {
             const from = $('#rep-date-from').value;
             const to = $('#rep-date-to').value;
-            const all = data.tickets?.individualAssignments || [];
+            const all = data.tickets?.councilRanges || [];
 
             return all.filter((t) => {
-                if (from && t.assignedAt && t.assignedAt < from) return false;
-                if (to && t.assignedAt && t.assignedAt > to) return false;
+                if (from && t.allocatedAt && t.allocatedAt < from) return false;
+                if (to && t.allocatedAt && t.allocatedAt > to) return false;
                 return true;
             });
         };
@@ -3248,7 +3427,7 @@
                 reportsPager.render(activityRows, (slice) => {
                     body.innerHTML = slice.length
                         ? slice.map((a) => {
-                            const list = participants.filter((p) => String(p.activityId) === String(a.id));
+                            const list = participants.filter((p) => (Array.isArray(p.activityIds) ? p.activityIds.map(String).includes(String(a.id)) : String(p.activityId) === String(a.id)));
                             const app = list.filter((p) => p.paymentStatus === 'Approved').length;
                             const pen = list.filter((p) => p.paymentStatus === 'Pending').length;
                             return `<tr><td><span class="p-table__primary">${esc(a.name)}</span></td><td>${Store.statusBadge(a.status)}</td><td class="p-table__num">${list.length}</td><td class="p-table__num">${app}</td><td class="p-table__num">${pen}</td><td>${Math.round((list.length / total) * 100)}%</td></tr>`;
@@ -3256,7 +3435,7 @@
                         : '<tr><td colspan="6" class="p-table__empty">No activity data available.</td></tr>';
                 });
             } else if (activeTab === 'club') {
-                head.innerHTML = '<tr><th>Club</th><th>Assigned Council</th><th>Participants</th><th>Approved</th><th>Pending</th></tr>';
+                head.innerHTML = '<tr><th>Club</th><th>Council Member</th><th>Participants</th><th>Approved</th><th>Pending</th></tr>';
                 const clubFilter = $('#rep-club').value;
                 const clubRows = clubFilter
                     ? data.clubs.filter((c) => String(c.id) === clubFilter)
@@ -3281,21 +3460,21 @@
                     }).join('');
                 });
             } else {
-                head.innerHTML = '<tr><th>Assignment Ref</th><th>Participant</th><th>Ticket Range</th><th>Qty</th><th>Total Amount</th><th>Payment Status</th><th>Physical Status</th></tr>';
+                head.innerHTML = '<tr><th>Allocation ID</th><th>Council Member</th><th>Ticket Range</th><th>Qty</th><th>Total Amount</th><th>Payment Deadline</th><th>Payment Status</th></tr>';
                 reportsPager.render(assignments, (slice) => {
                     body.innerHTML = slice.length
                         ? slice.map((t) => `
                             <tr>
                                 <td><span class="p-table__id">${esc(t.id)}</span></td>
-                                <td><span class="p-table__primary">${esc(t.participantName)}</span><span class="p-table__sub">${esc(t.council || 'Direct Admin')}</span></td>
+                                <td><span class="p-table__primary">${esc(t.council)}</span>${t.councilEmail ? `<span class="p-table__sub">${esc(t.councilEmail)}</span>` : ''}</td>
                                 <td><span class="p-table__id">${esc(Store.formatTicketRange(t.startNumber, t.endNumber))}</span></td>
                                 <td class="p-table__num">${fmt(t.quantity)}</td>
                                 <td class="p-table__num">${Store.formatCurrency(t.totalAmount)}</td>
+                                <td>${esc(t.paymentDeadline || '—')}</td>
                                 <td>${Store.statusBadge(t.paymentStatus)}</td>
-                                <td>${Store.statusBadge(t.physicalStatus)}</td>
                             </tr>
                         `).join('')
-                        : '<tr><td colspan="7" class="p-table__empty">No ticket distribution records available.</td></tr>';
+                        : '<tr><td colspan="7" class="p-table__empty">No ticket allocation records available.</td></tr>';
                 });
             }
         };
@@ -3303,16 +3482,15 @@
         const render = () => {
             const data = getReportData();
             const list = getFilteredParticipants(data);
-            const filteredAssignments = getFilteredAssignments(data);
+            const filteredAllocations = getFilteredAllocations(data);
             const approved = list.filter((p) => p.paymentStatus === 'Approved');
             const pending = list.filter((p) => p.paymentStatus === 'Pending');
             const rejected = list.filter((p) => p.paymentStatus === 'Rejected');
             const collected = approved.reduce((s, p) => s + Number(p.payment?.amount || 0), 0);
-            const tktStats = Store.computeTicketStats(
-                { tickets: { ...data.tickets, individualAssignments: filteredAssignments } },
-                'admin',
-            );
-            const ticketsDist = tktStats.paid;
+            const totalPool = Number(data.tickets?.totalPool || 30000);
+            const ticketsDist = filteredAllocations
+                .filter((a) => a.paymentStatus === 'Paid')
+                .reduce((s, a) => s + Number(a.quantity || 0), 0);
 
             $('[data-kpi="rep_total"]').textContent = fmt(list.length);
             $('[data-kpi="rep_approved"]').textContent = fmt(approved.length);
@@ -3325,41 +3503,16 @@
                 if (el) el.textContent = text;
             };
             const approvalPct = list.length ? Math.round((approved.length / list.length) * 100) : 0;
-            const ticketPct = tktStats.total ? Math.round((ticketsDist / tktStats.total) * 100) : 0;
+            const ticketPct = totalPool ? Math.round((ticketsDist / totalPool) * 100) : 0;
             setRepMeta('rep_total_meta', `${data.clubs.length} clubs`);
             setRepMeta('rep_approved_meta', `${approvalPct}% confirmed`);
             setRepMeta('rep_pending_meta', pending.length ? 'Awaiting review' : 'All clear');
             setRepMeta('rep_tickets_meta', `${ticketPct}% of pool`);
 
-            // Line chart (sort chronologically by full YYYY-MM-DD, label as MM-DD)
-            const byDate = {};
-            list.forEach((p) => {
-                const d = p.registeredAt || '';
-                if (d) byDate[d] = (byDate[d] || 0) + 1;
-            });
-            const lineItems = Object.entries(byDate)
-                .sort(([a], [b]) => a.localeCompare(b))
-                .map(([dateStr, value]) => ({ label: dateStr.slice(5), value }));
-            Charts.renderLineChart($('#rep-line-chart'), lineItems, { ariaLabel: 'Registration trend line chart' });
-
-            const peakVal = lineItems.length ? Math.max(...lineItems.map((i) => i.value)) : 0;
-            const trendPeakEl = $('#rep-trend-peak');
-            if (trendPeakEl) trendPeakEl.textContent = `Peak: ${peakVal}/day`;
-
-            const rateEl = $('#rep-collection-rate');
-            if (rateEl) rateEl.textContent = `${approvalPct}% approved`;
-
-            // Payment Doughnut
-            Charts.renderDoughnutChart($('#rep-payment-doughnut'), [
-                { label: 'Approved', value: approved.length, color: '#14935a' },
-                { label: 'Pending', value: pending.length, color: '#ffc72c' },
-                { label: 'Rejected', value: rejected.length, color: '#d23838' },
-            ], 'Payments');
-
             // Activity Bar
             Charts.renderBarChart($('#rep-activity-bar'), data.activities.map((a) => ({
                 label: a.name,
-                value: list.filter((p) => String(p.activityId) === String(a.id)).length,
+                value: list.filter((p) => (Array.isArray(p.activityIds) ? p.activityIds.map(String).includes(String(a.id)) : String(p.activityId) === String(a.id))).length,
             })), { suffix: ' reg.', ariaLabel: 'Activity participation bar chart' });
 
             // Club Horizontal Bars
@@ -3368,7 +3521,7 @@
                 value: list.filter((p) => String(p.clubId) === String(c.id)).length,
             })), 'alternate');
 
-            renderTable(data, list, filteredAssignments);
+            renderTable(data, list, filteredAllocations);
         };
 
         const refreshReports = async () => {
@@ -3409,8 +3562,37 @@
             });
         });
 
+        const updateRepFilterCount = () => {
+            const count = ['#rep-date-from', '#rep-date-to', '#rep-activity', '#rep-club']
+                .filter((sel) => Boolean($(sel)?.value))
+                .length;
+            const badge = $('#rep-filter-count');
+            if (badge) {
+                badge.textContent = String(count);
+                badge.hidden = count === 0;
+            }
+        };
+
+        const repToggleBtn = $('#btn-rep-toggle-filters');
+        const repFieldsPanel = $('#rep-filters-fields');
+        if (repToggleBtn && repFieldsPanel) {
+            repToggleBtn.addEventListener('click', () => {
+                const isOpen = repFieldsPanel.classList.toggle('is-open');
+                repToggleBtn.classList.toggle('is-open', isOpen);
+                repToggleBtn.setAttribute('aria-expanded', String(isOpen));
+            });
+        }
+
+        document.querySelector('[data-rep-print-proxy]')?.addEventListener('click', () => {
+            $('#btn-print-report')?.click();
+        });
+        document.querySelector('[data-rep-export-proxy]')?.addEventListener('click', () => {
+            $('#btn-export-report')?.click();
+        });
+
         ['#rep-date-from', '#rep-date-to', '#rep-activity', '#rep-club'].forEach((sel) => {
             $(sel)?.addEventListener('change', () => {
+                updateRepFilterCount();
                 reportsPager.reset();
                 render();
             });
@@ -3421,9 +3603,12 @@
             $('#rep-date-to').value = '';
             $('#rep-activity').value = '';
             $('#rep-club').value = '';
+            updateRepFilterCount();
             reportsPager.reset();
             render();
         });
+
+        updateRepFilterCount();
 
         $('#btn-print-report')?.addEventListener('click', () => window.print());
         $('#btn-export-report')?.addEventListener('click', () => {
@@ -3451,8 +3636,6 @@
        ====================================================================== */
     const initTickets = (session) => {
         const isAdmin = session.role === 'admin';
-        const councilName = session.council || 'District Council A';
-        const actorLabel = `${session.name} (${isAdmin ? 'Admin' : 'Council'})`;
         let serverTickets = window.__PORTAL_TICKETS__ || null;
         const csrfToken = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '';
 
@@ -3471,6 +3654,7 @@
             const payload = await response.json().catch(() => ({}));
             return { ok: response.ok, status: response.status, payload };
         };
+
         const firstTicketError = (payload, fallback) => {
             if (payload?.errors) {
                 const first = Object.values(payload.errors)[0];
@@ -3479,496 +3663,454 @@
             return payload?.message || fallback;
         };
 
-        const assignmentsPager = createPaginator('#tickets-tbody', { pageSize: 5 });
-        const councilsPager = createPaginator('#tickets-councils-tbody', { pageSize: 5 });
-        const paymentsPager = createPaginator('#tickets-payments-tbody', { pageSize: 5 });
-        const physicalPager = createPaginator('#tickets-physical-tbody', { pageSize: 5 });
-        const historyPager = createPaginator('#tickets-history-tbody', { pageSize: 5 });
+        let activeTab = 'councils';
+        let activeProofAllocationId = null;
 
-        let activeDetailId = null;
-        let activeProofId = null;
-        let activeEmailId = null;
-        let activeCancelId = null;
-        let activeDigitalId = null;
-        let activeDigitalTicketNo = null;
-        let activeDigitalPage = 1;
-        const DIGITAL_PAGE_SIZE = 5;
-
-        const nowStamp = () => new Date().toISOString().slice(0, 16).replace('T', ' ');
-        const todayStamp = () => new Date().toISOString().slice(0, 10);
-
-        const paymentUrlFor = (asn) => `${window.location.origin}/ticket-payment/${encodeURIComponent(asn.paymentToken)}`;
-        const paymentPathFor = (asn) => `/ticket-payment/${encodeURIComponent(asn.paymentToken)}`;
-
-        const copyToClipboard = (text) => {
-            if (navigator.clipboard && navigator.clipboard.writeText) {
-                navigator.clipboard.writeText(text)
-                    .then(() => Store.toast('Payment link copied to clipboard.', 'success'))
-                    .catch(() => Store.toast(text, 'default'));
-            } else {
-                Store.toast(text, 'default');
-            }
-        };
-
-        const renderQrDataUrl = (text, cellSize = 4) => {
-            if (typeof window.qrcode !== 'function') return '';
-            try {
-                const qr = window.qrcode(0, 'M');
-                qr.addData(String(text));
-                qr.make();
-                return qr.createDataURL(cellSize, 2);
-            } catch {
-                return '';
-            }
-        };
-
-        const buildMockReceiptImage = (asn) => {
-            if (asn.paymentProof?.imageUrl) return asn.paymentProof.imageUrl;
-            const canvas = document.createElement('canvas');
-            canvas.width = 640;
-            canvas.height = 420;
-            const ctx = canvas.getContext('2d');
-            ctx.fillStyle = '#f4f7fc';
-            ctx.fillRect(0, 0, 640, 420);
-            ctx.fillStyle = '#0d3b8e';
-            ctx.fillRect(0, 0, 640, 82);
-            ctx.fillStyle = '#ffc72c';
-            ctx.fillRect(0, 82, 640, 6);
-            ctx.fillStyle = '#ffffff';
-            ctx.font = 'bold 22px system-ui, sans-serif';
-            ctx.fillText('LIONS CLUB TICKET — PAYMENT RECEIPT (PREVIEW)', 28, 48);
-            ctx.fillStyle = '#ffffff';
-            ctx.fillRect(28, 110, 584, 282);
-            ctx.strokeStyle = '#d8e3f2';
-            ctx.strokeRect(28, 110, 584, 282);
-            const lines = [
-                ['Assignment Ref:', asn.id],
-                ['Participant:', asn.participantName],
-                ['Ticket Range:', `${Store.formatTicketRange(asn.startNumber, asn.endNumber)} (${fmt(asn.quantity)} tickets)`],
-                ['Amount Due:', Store.formatCurrency(asn.totalAmount)],
-                ['Method:', asn.paymentProof?.method || 'Bank Transfer / E-Wallet'],
-                ['Reference No.:', asn.paymentProof?.reference || 'N/A'],
-                ['File Name:', asn.paymentProof?.fileName || 'receipt.png'],
-                ['Submitted At:', asn.paymentProof?.submittedAt || '—'],
-            ];
-            let y = 150;
-            lines.forEach(([k, v]) => {
-                ctx.fillStyle = '#62738c';
-                ctx.font = '600 14px system-ui, sans-serif';
-                ctx.fillText(k, 52, y);
-                ctx.fillStyle = '#12213b';
-                ctx.font = '700 14px system-ui, sans-serif';
-                ctx.fillText(String(v), 210, y);
-                y += 30;
-            });
-            return canvas.toDataURL('image/png');
-        };
-
-        const getScopedAssignment = (data, id) => {
-            const stats = Store.computeTicketStats(data, session.role, councilName);
-            return stats.scopedAssignments.find((a) => a.id === id) || null;
-        };
-
-        const syncCouncilFilterOptions = (data) => {
-            const sel = $('#tkt-filter-council');
-            if (!sel || !isAdmin) return;
-            const current = sel.value;
-            const names = [...new Set((data.tickets.councilRanges || []).map((r) => r.council))];
-            sel.innerHTML = '<option value="">All Councils</option><option value="direct">Direct Admin</option>'
-                + names.map((n) => `<option value="${esc(n)}">${esc(n)}</option>`).join('');
-            sel.value = current;
-        };
-
-        const computePrimaryStatus = (asn) => {
-            if (asn.assignmentStatus === 'Cancelled') {
-                return { label: 'Cancelled', tone: 'red' };
-            }
-            if (asn.paymentStatus === 'Unpaid') {
-                return { label: 'Assigned – Unpaid', tone: 'yellow' };
-            }
-            if (asn.paymentStatus === 'Payment Submitted') {
-                return { label: 'Payment Submitted', tone: 'blue' };
-            }
-            if (asn.paymentStatus === 'Rejected') {
-                return { label: 'Payment Rejected', tone: 'red' };
-            }
-            const released = Number(asn.physicalReleasedQty || 0);
-            if (released >= asn.quantity) {
-                return { label: 'Paid – Fully Released', tone: 'green' };
-            }
-            if (released > 0) {
-                return { label: 'Paid – Partially Released', tone: 'blue' };
-            }
-            return { label: 'Paid – Tickets Not Yet Released', tone: 'green' };
-        };
-
-        const primaryStatusBadge = (asn) => {
-            const st = computePrimaryStatus(asn);
-            return `<span class="p-badge p-badge--${st.tone}">${esc(st.label)}</span>`;
-        };
+        const councilsPager = createPaginator('#tickets-councils-tbody', { pageSize: 8 });
+        const paymentsPager = createPaginator('#tickets-payments-tbody', { pageSize: 8 });
+        const historyPager = createPaginator('#tickets-history-tbody', { pageSize: 10 });
 
         const SECTION_META = {
-            assignments: {
-                title: 'Assignments',
-                sub: 'View and manage individual ticket assignments',
-            },
             councils: {
                 title: 'Council Allocations',
-                sub: 'Manage numbered ticket ranges and payment approval permissions per Council',
+                sub: 'Allocate ticket ranges to Council Members and track payment status',
             },
             payments: {
                 title: 'Payment Verification',
-                sub: 'Review submitted payment proofs and approve or reject ticket payments',
-            },
-            physical: {
-                title: 'Physical Distribution',
-                sub: 'Record and track full or partial physical ticket handovers',
+                sub: 'Review submitted Council Member payment proofs and approve or reject payments',
             },
             history: {
-                title: 'History',
-                sub: 'Complete audit log of ticket allocations, payments, and physical releases',
+                title: 'Ticket History',
+                sub: 'Complete audit log of ticket allocations and payment decisions',
             },
+        };
+
+        const syncSectionHeader = () => {
+            const meta = SECTION_META[activeTab] || SECTION_META.councils;
+            const titleEl = $('#tkt-workspace-title');
+            const subEl = $('#tkt-workspace-sub');
+            if (titleEl) titleEl.textContent = meta.title;
+            if (subEl) subEl.textContent = meta.sub;
+            const selectEl = $('#ticket-section-select');
+            if (selectEl && selectEl.value !== activeTab) selectEl.value = activeTab;
+        };
+
+        const updateFilterCount = () => {
+            const count = [$('#tkt-filter-payment')?.value, $('#tkt-filter-date')?.value].filter(Boolean).length;
+            const badge = $('#tkt-filter-count');
+            if (badge) {
+                badge.textContent = String(count);
+                badge.hidden = count === 0;
+            }
+        };
+
+        const setKpi = (key, value) => {
+            const el = $(`[data-kpi="${key}"]`);
+            if (el) el.textContent = value;
+        };
+
+        const renderReceiptCanvas = (title, amount, method, ref, dateStr, fileName) => {
+            const canvas = document.createElement('canvas');
+            canvas.width = 700;
+            canvas.height = 420;
+            const ctx = canvas.getContext('2d');
+            ctx.fillStyle = '#ffffff';
+            ctx.fillRect(0, 0, 700, 420);
+            ctx.fillStyle = '#00338d';
+            ctx.fillRect(0, 0, 700, 88);
+            ctx.fillStyle = '#ffc72c';
+            ctx.fillRect(0, 84, 700, 5);
+            ctx.fillStyle = '#ffffff';
+            ctx.font = 'bold 22px sans-serif';
+            ctx.fillText('LIONS CLUB — TICKET PAYMENT RECEIPT', 36, 48);
+            ctx.font = '13px sans-serif';
+            ctx.fillStyle = '#c7d8f6';
+            ctx.fillText(`Uploaded File: ${fileName || 'receipt.png'}`, 36, 70);
+            ctx.fillStyle = '#0f1b3d';
+            ctx.font = 'bold 30px sans-serif';
+            ctx.fillText(Store.formatCurrency(amount || 0), 36, 152);
+            ctx.font = '15px sans-serif';
+            ctx.fillStyle = '#3d4866';
+            ctx.fillText(`Council Member: ${title}`, 36, 200);
+            ctx.fillText(`Payment Method: ${method || 'Bank Transfer'}`, 36, 232);
+            ctx.fillText(`Reference No.: ${ref || 'N/A'}`, 36, 264);
+            ctx.fillText(`Submitted At: ${dateStr || '—'}`, 36, 296);
+            return canvas.toDataURL('image/png');
+        };
+
+        const openProofModal = (alloc) => {
+            if (!alloc || !alloc.paymentProof) return;
+            activeProofAllocationId = alloc.id;
+            const proof = alloc.paymentProof;
+            $('#tkt-proof-title').textContent = `Payment Proof · ${alloc.id}`;
+            $('#tkt-proof-sub').textContent = `${alloc.council} · ${Store.formatTicketRange(alloc.startNumber, alloc.endNumber)} (${Store.formatCurrency(alloc.totalAmount)})`;
+            $('#tkt-proof-meta').textContent = `${proof.method || 'Bank Transfer'} · Ref ${proof.reference || alloc.id} · Submitted ${proof.submittedAt || '—'}`;
+            const img = $('#tkt-proof-img');
+            if (img) {
+                img.src = proof.imageUrl && !proof.isPdf
+                    ? proof.imageUrl
+                    : renderReceiptCanvas(alloc.council, alloc.totalAmount, proof.method, proof.reference, proof.submittedAt, proof.fileName);
+            }
+            const canDecide = isAdmin && alloc.paymentStatus !== 'Paid';
+            const approveBtn = $('#btn-proof-approve');
+            const rejectBtn = $('#btn-proof-reject');
+            if (approveBtn) approveBtn.hidden = !canDecide;
+            if (rejectBtn) rejectBtn.hidden = !canDecide;
+            openDialog($('#ticket-proof-dialog'));
+        };
+
+        const approveAllocation = async (alloc, btn = null) => {
+            if (!alloc?.endpoints?.approve) return;
+            if (btn) btn.disabled = true;
+            try {
+                const { ok, payload } = await ticketApi(alloc.endpoints.approve, 'POST');
+                if (!ok) {
+                    Store.toast(firstTicketError(payload, 'Unable to approve payment.'), 'danger');
+                    return;
+                }
+                if (payload.tickets) serverTickets = payload.tickets;
+                closeDialog($('#ticket-proof-dialog'));
+                render();
+                Store.toast(payload.message || 'Payment approved.', 'success');
+            } catch {
+                Store.toast('Network error while approving payment.', 'danger');
+            } finally {
+                if (btn) btn.disabled = false;
+            }
+        };
+
+        const openRejectModal = (alloc) => {
+            if (!alloc) return;
+            const form = $('#reject-payment-form');
+            if (!form) return;
+            form.reset();
+            form.elements.id.value = alloc.id;
+            closeDialog($('#ticket-proof-dialog'));
+            openDialog($('#reject-payment-dialog'));
         };
 
         const render = () => {
             const data = loadTicketsData();
-            const stats = Store.computeTicketStats(data, session.role, councilName);
-            syncCouncilFilterOptions(data);
+            const allAllocations = data.tickets.councilRanges || [];
+            const totalPool = Number(data.tickets.totalPool || 30000);
 
-            // Scope Banner & KPI Cards (6 balanced cards per role)
-            if (isAdmin) {
-                $('[data-kpi="adm_tkt_total"]').textContent = fmt(stats.total);
-                $('[data-kpi="adm_tkt_available"]').textContent = fmt(stats.available);
-                $('[data-kpi="adm_tkt_assigned"]').textContent = fmt(stats.assigned);
-                $('[data-kpi="adm_tkt_unpaid"]').textContent = fmt(stats.unpaid);
-                $('[data-kpi="adm_tkt_paid"]').textContent = fmt(stats.paid);
-                $('[data-kpi="adm_tkt_released"]').textContent = fmt(stats.physicalReleased);
-            } else {
-                const rangeText = stats.myRanges.length
-                    ? stats.myRanges.map((r) => Store.formatTicketRange(r.startNumber, r.endNumber)).join(', ')
-                    : 'No range allocated yet';
-                const scopeBanner = $('#tickets-scope-banner');
-                if (scopeBanner) {
-                    scopeBanner.innerHTML = `<strong>${esc(councilName)} Allocation (${esc(rangeText)}):</strong> You manage <strong>${fmt(stats.total)}</strong> allocated tickets. Payment approval permission: <strong>${stats.canApprovePayments ? 'Granted by Admin' : 'Admin Only'}</strong>.`;
+            if (!isAdmin) {
+                const totalTickets = allAllocations.reduce((sum, r) => sum + Number(r.quantity || (r.endNumber - r.startNumber + 1)), 0);
+                const totalDue = allAllocations.reduce((sum, r) => sum + Number(r.totalAmount || 0), 0);
+                const rangeText = allAllocations.length
+                    ? allAllocations.map((r) => Store.formatTicketRange(r.startNumber, r.endNumber)).join(', ')
+                    : 'Not yet allocated';
+
+                const allPaid = allAllocations.length > 0 && allAllocations.every((r) => r.paymentStatus === 'Paid');
+                const anySubmitted = allAllocations.some((r) => r.paymentStatus === 'Payment Submitted');
+                const anyRejected = allAllocations.some((r) => r.paymentStatus === 'Rejected');
+                const overallStatus = !allAllocations.length
+                    ? 'No Allocation'
+                    : (allPaid ? 'Paid' : (anySubmitted ? 'Pending Review' : (anyRejected ? 'Rejected' : 'Unpaid')));
+
+                const nextDeadline = allAllocations
+                    .filter((r) => r.paymentStatus !== 'Paid' && r.paymentDeadline)
+                    .map((r) => r.paymentDeadline)
+                    .sort()[0] || null;
+
+                setKpi('ccl_tkt_total', fmt(totalTickets));
+                setKpi('ccl_tkt_range', rangeText);
+                setKpi('ccl_tkt_amount', Store.formatCurrency(totalDue));
+                setKpi('ccl_tkt_status', overallStatus);
+
+                const deadlineMeta = $('[data-kpi-meta="ccl_tkt_deadline_meta"]');
+                if (deadlineMeta) {
+                    deadlineMeta.textContent = allPaid
+                        ? 'All allocations verified'
+                        : (nextDeadline ? `Due by ${nextDeadline}` : 'No deadline set');
                 }
-                $('[data-kpi="ccl_tkt_total"]').textContent = fmt(stats.total);
-                $('[data-kpi-meta="ccl_tkt_range_meta"]').textContent = rangeText;
-                $('[data-kpi="ccl_tkt_available"]').textContent = fmt(stats.available);
-                $('[data-kpi="ccl_tkt_assigned"]').textContent = fmt(stats.assigned);
-                $('[data-kpi="ccl_tkt_unpaid"]').textContent = fmt(stats.unpaid);
-                $('[data-kpi="ccl_tkt_paid"]').textContent = fmt(stats.paid);
-                $('[data-kpi="ccl_tkt_released"]').textContent = fmt(stats.physicalReleased);
+
+                const cclDashTbody = $('#council-allocations-tbody');
+                if (cclDashTbody) {
+                    cclDashTbody.innerHTML = allAllocations.length
+                        ? allAllocations.map((r) => {
+                            const qty = Number(r.quantity || (r.endNumber - r.startNumber + 1));
+                            const amt = Number(r.totalAmount || (qty * (r.pricePerTicket || 100)));
+                            const payStatus = r.paymentStatus || 'Unpaid';
+                            let actionCell = '<span class="p-help">—</span>';
+                            if (payStatus === 'Paid') {
+                                actionCell = '<span class="p-badge p-badge--green">Payment Verified</span>';
+                            } else if (payStatus === 'Payment Submitted') {
+                                actionCell = '<span class="p-badge p-badge--blue">Awaiting Admin Verification</span>';
+                            } else if (r.paymentUrl) {
+                                const btnLabel = payStatus === 'Rejected' ? 'Re-submit Payment Proof' : 'Submit Payment Proof';
+                                actionCell = `<a href="${esc(r.paymentUrl)}" target="_blank" class="p-btn p-btn--primary p-btn--sm">${btnLabel}</a>`;
+                            }
+                            return `
+                                <tr>
+                                    <td><span class="p-table__id">${esc(r.id)}</span></td>
+                                    <td><span class="p-table__id">${esc(Store.formatTicketRange(r.startNumber, r.endNumber))}</span></td>
+                                    <td class="p-table__num">${fmt(qty)}</td>
+                                    <td class="p-table__num">${Store.formatCurrency(amt)}</td>
+                                    <td>${esc(r.allocatedAt || '—')}</td>
+                                    <td>${r.paymentDeadline ? `<span class="p-table__id">${esc(r.paymentDeadline)}</span>` : '<span class="p-help">Not set</span>'}</td>
+                                    <td>
+                                        ${Store.statusBadge(payStatus)}
+                                        ${r.rejectionReason && payStatus === 'Rejected' ? `<div class="p-table__sub" style="color:var(--red);">${esc(r.rejectionReason)}</div>` : ''}
+                                    </td>
+                                    <td>${actionCell}</td>
+                                </tr>
+                            `;
+                        }).join('')
+                        : '<tr><td colspan="8" class="p-table__empty">No ticket allocations have been assigned to your account yet.</td></tr>';
+                }
+
+                const cclHistTbody = $('#council-payment-history-tbody');
+                if (cclHistTbody) {
+                    const history = data.tickets.history || [];
+                    cclHistTbody.innerHTML = history.length
+                        ? history.slice(0, 50).map((h) => `
+                            <tr>
+                                <td><span class="p-table__id">${esc(h.time || '—')}</span></td>
+                                <td><span class="p-table__primary">${esc(h.action || '—')}</span></td>
+                                <td>${esc(h.target || '—')}</td>
+                                <td class="p-table__num">${fmt(h.quantity || 0)}</td>
+                                <td><span class="p-help">${esc(h.notes || '—')}</span></td>
+                            </tr>
+                        `).join('')
+                        : '<tr><td colspan="5" class="p-table__empty">No payment or allocation history recorded yet.</td></tr>';
+                }
+                return;
             }
 
-            // SECTION 1: Individual Ticket Assignments (7 Focused Columns + 1 View Button)
+            // Admin KPI calculations directly from TicketAllocation records
+            const allocatedQty = allAllocations.reduce((s, r) => s + Number(r.quantity || (r.endNumber - r.startNumber + 1)), 0);
+            const paidQty = allAllocations
+                .filter((r) => r.paymentStatus === 'Paid')
+                .reduce((s, r) => s + Number(r.quantity || (r.endNumber - r.startNumber + 1)), 0);
+            const unpaidQty = Math.max(0, allocatedQty - paidQty);
+            const availableQty = Math.max(0, totalPool - allocatedQty);
+
+            setKpi('adm_tkt_total', fmt(totalPool));
+            setKpi('adm_tkt_available', fmt(availableQty));
+            setKpi('adm_tkt_allocated', fmt(allocatedQty));
+            setKpi('adm_tkt_unpaid', fmt(unpaidQty));
+            setKpi('adm_tkt_paid', fmt(paidQty));
+
             const q = ($('#tkt-search')?.value || '').trim().toLowerCase();
             const payFilter = $('#tkt-filter-payment')?.value || '';
-            const physFilter = $('#tkt-filter-physical')?.value || '';
-            const cclFilter = isAdmin ? ($('#tkt-filter-council')?.value || '') : '';
-            const byFilter = $('#tkt-filter-assigned-by')?.value || '';
             const dateFilter = $('#tkt-filter-date')?.value || '';
 
-            const filtered = stats.scopedAssignments.filter((a) => {
+            const filterAllocation = (r) => {
                 if (q) {
-                    const rangeStr = Store.formatTicketRange(a.startNumber, a.endNumber);
-                    const qNum = /^\d+$/.test(q) ? parseInt(q, 10) : null;
-                    const numHit = qNum !== null && qNum >= a.startNumber && qNum <= a.endNumber;
-                    const textHit = a.participantName.toLowerCase().includes(q)
-                        || a.email.toLowerCase().includes(q)
-                        || a.id.toLowerCase().includes(q)
-                        || rangeStr.includes(q);
-                    if (!numHit && !textHit) return false;
+                    const range = Store.formatTicketRange(r.startNumber, r.endNumber).toLowerCase();
+                    const hay = `${r.id} ${r.council} ${r.councilEmail || ''} ${range}`.toLowerCase();
+                    if (!hay.includes(q)) return false;
                 }
-                if (payFilter && a.paymentStatus !== payFilter) return false;
-                if (physFilter && a.physicalStatus !== physFilter) return false;
-                if (cclFilter === 'direct' && a.council) return false;
-                if (cclFilter && cclFilter !== 'direct' && a.council !== cclFilter) return false;
-                if (byFilter && a.assignedByRole !== byFilter) return false;
-                if (dateFilter && a.assignedAt !== dateFilter) return false;
+                if (payFilter && (r.paymentStatus || 'Unpaid') !== payFilter) return false;
+                if (dateFilter && r.allocatedAt !== dateFilter) return false;
                 return true;
-            });
+            };
 
-            const tbody = $('#tickets-tbody');
-            assignmentsPager.render(filtered, (slice) => {
-                tbody.innerHTML = slice.length
-                    ? slice.map((a) => {
-                        const isCancelled = a.assignmentStatus === 'Cancelled';
-                        return `
-                            <tr${isCancelled ? ' style="opacity:0.6;"' : ''}>
-                                <td>
-                                    <span class="p-table__primary">${esc(a.participantName)}</span>
-                                    <span class="p-table__sub">${esc(a.email)}</span>
-                                </td>
-                                <td>
-                                    <span class="p-table__id">${esc(a.id)}</span>
-                                    ${isCancelled ? `<div>${Store.statusBadge('Cancelled')}</div>` : ''}
-                                </td>
-                                <td><span class="p-table__id">${esc(Store.formatTicketRange(a.startNumber, a.endNumber))}</span></td>
-                                <td class="p-table__num">${fmt(a.quantity)}</td>
-                                <td class="p-table__num">${Store.formatCurrency(a.totalAmount)}</td>
-                                <td>${Store.statusBadge(a.paymentStatus)}</td>
-                                <td>
-                                    <button type="button" class="p-btn p-btn--ghost p-btn--sm" data-view-asn="${esc(a.id)}">View</button>
-                                </td>
-                            </tr>
-                        `;
-                    }).join('')
-                    : '<tr><td colspan="7" class="p-table__empty">No ticket assignments match the current filters.</td></tr>';
+            const filteredAllocations = allAllocations.filter(filterAllocation);
 
-                $$('[data-view-asn]').forEach((b) => b.addEventListener('click', () => openDetailModal(b.dataset.viewAsn)));
-            });
+            // Toggle panels
+            $('#ticket-panel-councils').hidden = activeTab !== 'councils';
+            $('#ticket-panel-payments').hidden = activeTab !== 'payments';
+            $('#ticket-panel-history').hidden = activeTab !== 'history';
+            syncSectionHeader();
 
-            // SECTION 2: Council Allocations (Admin Only — respects Search, Council, Date filters)
-            if (isAdmin) {
-                const cclTbody = $('#tickets-councils-tbody');
-                const ranges = (data.tickets.councilRanges || []).filter((r) => {
-                    if (q) {
-                        const rangeStr = Store.formatTicketRange(r.startNumber, r.endNumber);
-                        const qNum = /^\d+$/.test(q) ? parseInt(q, 10) : null;
-                        const numHit = qNum !== null && qNum >= r.startNumber && qNum <= r.endNumber;
-                        const textHit = r.council.toLowerCase().includes(q)
-                            || r.id.toLowerCase().includes(q)
-                            || rangeStr.includes(q)
-                            || (r.notes || '').toLowerCase().includes(q);
-                        if (!numHit && !textHit) return false;
-                    }
-                    if (cclFilter && cclFilter !== 'direct' && r.council !== cclFilter) return false;
-                    if (dateFilter && r.allocatedAt !== dateFilter) return false;
-                    return true;
-                });
-                const activeAsns = (data.tickets.individualAssignments || []).filter((a) => a.assignmentStatus === 'Assigned');
-                councilsPager.render(ranges, (slice) => {
-                    cclTbody.innerHTML = slice.length
+            if (activeTab === 'councils') {
+                const tbody = $('#tickets-councils-tbody');
+                councilsPager.render(filteredAllocations, (slice) => {
+                    tbody.innerHTML = slice.length
                         ? slice.map((r) => {
-                            const allocQty = r.endNumber - r.startNumber + 1;
-                            const assignedInRange = activeAsns
-                                .filter((a) => a.council === r.council && Store.rangesOverlap(a.startNumber, a.endNumber, r.startNumber, r.endNumber))
-                                .reduce((s, a) => s + Number(a.quantity || 0), 0);
-                            const avail = Math.max(0, allocQty - assignedInRange);
+                            const qty = Number(r.quantity || (r.endNumber - r.startNumber + 1));
+                            const amt = Number(r.totalAmount || (qty * (r.pricePerTicket || 100)));
+                            const payStatus = r.paymentStatus || 'Unpaid';
+                            const actions = [];
+                            if (r.paymentProof) {
+                                actions.push(`<button type="button" class="p-btn p-btn--ghost p-btn--sm" data-view-alloc-proof="${esc(r.id)}">View Proof</button>`);
+                            }
+                            if (payStatus !== 'Paid') {
+                                actions.push(`<button type="button" class="p-btn p-btn--success p-btn--sm" data-approve-alloc="${esc(r.id)}">Approve</button>`);
+                                if (r.paymentProof || payStatus === 'Payment Submitted') {
+                                    actions.push(`<button type="button" class="p-btn p-btn--danger-soft p-btn--sm" data-reject-alloc="${esc(r.id)}">Reject</button>`);
+                                }
+                            }
                             return `
                                 <tr>
                                     <td><span class="p-table__id">${esc(r.id)}</span></td>
                                     <td>
                                         <span class="p-table__primary">${esc(r.council)}</span>
-                                        ${r.notes ? `<span class="p-table__sub">${esc(r.notes)}</span>` : ''}
+                                        ${r.councilEmail ? `<span class="p-table__sub">${esc(r.councilEmail)}</span>` : ''}
                                     </td>
                                     <td><span class="p-table__id">${esc(Store.formatTicketRange(r.startNumber, r.endNumber))}</span></td>
-                                    <td class="p-table__num">${fmt(allocQty)}</td>
-                                    <td class="p-table__num">${fmt(assignedInRange)}</td>
-                                    <td class="p-table__num">${fmt(avail)}</td>
+                                    <td class="p-table__num">${fmt(qty)}</td>
+                                    <td class="p-table__num">${Store.formatCurrency(amt)}</td>
+                                    <td>${r.paymentDeadline ? `<span class="p-table__id">${esc(r.paymentDeadline)}</span>` : '<span class="p-help">Not set</span>'}</td>
+                                    <td>${Store.statusBadge(payStatus)}</td>
                                     <td>
-                                        <button type="button" class="p-btn p-btn--sm ${r.canApprovePayments ? 'p-btn--success' : 'p-btn--ghost'}" data-toggle-ccl-approve="${esc(r.id)}">
-                                            ${r.canApprovePayments ? 'Granted' : 'Admin Only'}
-                                        </button>
+                                        <div style="display:flex; gap:6px; flex-wrap:wrap;">
+                                            ${actions.length ? actions.join('') : '<span class="p-help">Verified</span>'}
+                                        </div>
                                     </td>
-                                    <td>${esc(r.allocatedAt)}</td>
+                                    <td>${esc(r.allocatedAt || '—')}</td>
                                 </tr>
                             `;
                         }).join('')
-                        : '<tr><td colspan="8" class="p-table__empty">No council allocations yet.</td></tr>';
+                        : '<tr><td colspan="9" class="p-table__empty">No Council Member ticket allocations found.</td></tr>';
 
-                    $$('[data-toggle-ccl-approve]').forEach((btn) => {
-                        btn.addEventListener('click', async () => {
-                            const d = loadTicketsData();
-                            const row = d.tickets.councilRanges.find((x) => x.id === btn.dataset.toggleCclApprove);
-                            if (!row?.endpoints?.toggleApproval) return;
-                            btn.disabled = true;
-                            try {
-                                const { ok, payload } = await ticketApi(row.endpoints.toggleApproval, 'PATCH');
-                                if (!ok) {
-                                    Store.toast(firstTicketError(payload, 'Unable to update council permission.'), 'danger');
-                                    return;
-                                }
-                                if (payload.tickets) serverTickets = payload.tickets;
-                                render();
-                                Store.toast(payload.message || 'Council permission updated.', 'success');
-                            } catch {
-                                Store.toast('Network error while updating council permission.', 'danger');
-                            } finally {
-                                btn.disabled = false;
-                            }
-                        });
-                    });
+                    $$('[data-view-alloc-proof]').forEach((btn) => btn.addEventListener('click', () => {
+                        const row = allAllocations.find((x) => x.id === btn.dataset.viewAllocProof);
+                        if (row) openProofModal(row);
+                    }));
+                    $$('[data-approve-alloc]').forEach((btn) => btn.addEventListener('click', () => {
+                        const row = allAllocations.find((x) => x.id === btn.dataset.approveAlloc);
+                        if (row) approveAllocation(row, btn);
+                    }));
+                    $$('[data-reject-alloc]').forEach((btn) => btn.addEventListener('click', () => {
+                        const row = allAllocations.find((x) => x.id === btn.dataset.rejectAlloc);
+                        if (row) openRejectModal(row);
+                    }));
+                });
+            } else if (activeTab === 'payments') {
+                const pendingRows = filteredAllocations.filter((r) => r.paymentStatus === 'Payment Submitted' || r.paymentStatus === 'Rejected' || Boolean(r.paymentProof));
+                const tbody = $('#tickets-payments-tbody');
+                paymentsPager.render(pendingRows, (slice) => {
+                    tbody.innerHTML = slice.length
+                        ? slice.map((r) => {
+                            const qty = Number(r.quantity || (r.endNumber - r.startNumber + 1));
+                            const amt = Number(r.totalAmount || (qty * (r.pricePerTicket || 100)));
+                            const payStatus = r.paymentStatus || 'Unpaid';
+                            return `
+                                <tr>
+                                    <td>
+                                        <span class="p-table__primary">${esc(r.council)}</span>
+                                        ${r.councilEmail ? `<span class="p-table__sub">${esc(r.councilEmail)}</span>` : ''}
+                                    </td>
+                                    <td><span class="p-table__id">${esc(r.id)}</span></td>
+                                    <td><span class="p-table__id">${esc(Store.formatTicketRange(r.startNumber, r.endNumber))}</span></td>
+                                    <td class="p-table__num">${fmt(qty)}</td>
+                                    <td class="p-table__num">${Store.formatCurrency(amt)}</td>
+                                    <td>${esc(r.paymentProof?.submittedAt || '—')}</td>
+                                    <td>${Store.statusBadge(payStatus)}</td>
+                                    <td>
+                                        <div style="display:flex; gap:6px; flex-wrap:wrap;">
+                                            ${r.paymentProof ? `<button type="button" class="p-btn p-btn--ghost p-btn--sm" data-view-alloc-proof="${esc(r.id)}">View Proof</button>` : ''}
+                                            ${payStatus !== 'Paid' ? `<button type="button" class="p-btn p-btn--success p-btn--sm" data-approve-alloc="${esc(r.id)}">Approve</button>` : ''}
+                                            ${payStatus !== 'Paid' ? `<button type="button" class="p-btn p-btn--danger-soft p-btn--sm" data-reject-alloc="${esc(r.id)}">Reject</button>` : ''}
+                                        </div>
+                                    </td>
+                                </tr>
+                            `;
+                        }).join('')
+                        : '<tr><td colspan="8" class="p-table__empty">No Council Member payment proofs awaiting verification.</td></tr>';
+
+                    $$('[data-view-alloc-proof]').forEach((btn) => btn.addEventListener('click', () => {
+                        const row = allAllocations.find((x) => x.id === btn.dataset.viewAllocProof);
+                        if (row) openProofModal(row);
+                    }));
+                    $$('[data-approve-alloc]').forEach((btn) => btn.addEventListener('click', () => {
+                        const row = allAllocations.find((x) => x.id === btn.dataset.approveAlloc);
+                        if (row) approveAllocation(row, btn);
+                    }));
+                    $$('[data-reject-alloc]').forEach((btn) => btn.addEventListener('click', () => {
+                        const row = allAllocations.find((x) => x.id === btn.dataset.rejectAlloc);
+                        if (row) openRejectModal(row);
+                    }));
+                });
+            } else {
+                const hist = (data.tickets.history || []).filter((h) => {
+                    if (!q) return true;
+                    return `${h.action} ${h.target} ${h.by} ${h.notes}`.toLowerCase().includes(q);
+                });
+                const tbody = $('#tickets-history-tbody');
+                historyPager.render(hist, (slice) => {
+                    tbody.innerHTML = slice.length
+                        ? slice.map((h) => `
+                            <tr>
+                                <td><span class="p-table__id">${esc(h.time || '—')}</span></td>
+                                <td><span class="p-table__primary">${esc(h.action || '—')}</span></td>
+                                <td>${esc(h.target || '—')}</td>
+                                <td class="p-table__num">${fmt(h.quantity || 0)}</td>
+                                <td>${esc(h.by || '—')}</td>
+                                <td><span class="p-help">${esc(h.notes || '—')}</span></td>
+                            </tr>
+                        `).join('')
+                        : '<tr><td colspan="6" class="p-table__empty">No ticket activity recorded yet.</td></tr>';
                 });
             }
-
-            // SECTION 3: Payment Verification Queue (respects shared Search & Advanced Filters)
-            const payQueue = filtered
-                .filter((a) => a.assignmentStatus === 'Assigned')
-                .sort((a, b) => {
-                    const order = { 'Payment Submitted': 0, Rejected: 1, Unpaid: 2, Paid: 3 };
-                    return (order[a.paymentStatus] ?? 9) - (order[b.paymentStatus] ?? 9);
-                });
-            const payTbody = $('#tickets-payments-tbody');
-            paymentsPager.render(payQueue, (slice) => {
-                payTbody.innerHTML = slice.length
-                    ? slice.map((a) => {
-                        const canReview = isAdmin || stats.canApprovePayments;
-                        const hasProof = Boolean(a.paymentProof);
-                        const needsReview = canReview && a.paymentStatus === 'Payment Submitted';
-                        return `
-                            <tr>
-                                <td><span class="p-table__primary">${esc(a.participantName)}</span><span class="p-table__sub">${esc(a.email)}</span></td>
-                                <td><span class="p-table__id">${esc(a.id)}</span></td>
-                                <td><span class="p-table__id">${esc(Store.formatTicketRange(a.startNumber, a.endNumber))}</span></td>
-                                <td class="p-table__num">${fmt(a.quantity)}</td>
-                                <td class="p-table__num">${Store.formatCurrency(a.totalAmount)}</td>
-                                <td>${esc(a.paymentProof?.submittedAt || 'Not submitted')}</td>
-                                <td>${Store.statusBadge(a.paymentStatus)}</td>
-                                <td>
-                                    ${hasProof
-                                ? `<button type="button" class="p-btn ${needsReview ? 'p-btn--primary' : 'p-btn--ghost'} p-btn--sm" data-proof-asn="${esc(a.id)}">${needsReview ? 'Review Proof' : 'View Proof'}</button>`
-                                : '<span class="p-help">Awaiting upload</span>'}
-                                </td>
-                            </tr>
-                        `;
-                    }).join('')
-                    : '<tr><td colspan="8" class="p-table__empty">No active ticket assignments to verify.</td></tr>';
-
-                $$('[data-proof-asn]').forEach((b) => b.addEventListener('click', () => openProofModal(b.dataset.proofAsn)));
-            });
-
-            // SECTION 4: Physical Ticket Distribution Tracking (respects shared Search & Advanced Filters)
-            const physRows = filtered.filter((a) => a.assignmentStatus === 'Assigned');
-            const physTbody = $('#tickets-physical-tbody');
-            physicalPager.render(physRows, (slice) => {
-                physTbody.innerHTML = slice.length
-                    ? slice.map((a) => {
-                        const lastRel = (a.physicalReleases || [])[a.physicalReleases.length - 1];
-                        const isPaid = a.paymentStatus === 'Paid';
-                        const released = Number(a.physicalReleasedQty || 0);
-                        const rem = Math.max(0, a.quantity - released);
-                        return `
-                            <tr>
-                                <td><span class="p-table__primary">${esc(a.participantName)}</span><span class="p-table__sub">${esc(a.id)}</span></td>
-                                <td><span class="p-table__id">${esc(Store.formatTicketRange(a.startNumber, a.endNumber))}</span></td>
-                                <td class="p-table__num">${fmt(released)} / ${fmt(a.quantity)}<span class="p-table__sub">${fmt(rem)} remaining</span></td>
-                                <td>${Store.statusBadge(a.paymentStatus)}</td>
-                                <td>${Store.statusBadge(a.physicalStatus)}</td>
-                                <td>${lastRel ? `<span class="p-table__primary" style="font-size:12.5px;">${esc(lastRel.releasedAt)}</span><span class="p-table__sub">${esc(lastRel.releasedBy)}</span>` : '—'}</td>
-                                <td>
-                                    ${isPaid && rem > 0
-                                ? `<button type="button" class="p-btn p-btn--accent p-btn--sm" data-mark-released="${esc(a.id)}">Record Physical Distribution</button>`
-                                : (isPaid
-                                    ? `<button type="button" class="p-btn p-btn--ghost p-btn--sm" data-view-phys-asn="${esc(a.id)}">View Records</button>`
-                                    : '<span class="p-help">Requires Paid status</span>')}
-                                </td>
-                            </tr>
-                        `;
-                    }).join('')
-                    : '<tr><td colspan="7" class="p-table__empty">No assignments to track for physical release.</td></tr>';
-
-                $$('[data-mark-released]').forEach((b) => b.addEventListener('click', () => openPhysicalModal(b.dataset.markReleased)));
-                $$('[data-view-phys-asn]').forEach((b) => b.addEventListener('click', () => openDetailModal(b.dataset.viewPhysAsn)));
-            });
-
-            // SECTION 5: History (respects Search, Council, Date filters)
-            const histList = (data.tickets.history || []).filter((h) => {
-                if (!isAdmin && h.scope !== councilName) return false;
-                if (q) {
-                    const hay = `${h.action} ${h.target} ${h.by} ${h.notes || ''}`.toLowerCase();
-                    if (!hay.includes(q)) return false;
-                }
-                if (cclFilter === 'direct' && h.scope !== 'admin') return false;
-                if (cclFilter && cclFilter !== 'direct' && h.scope !== cclFilter) return false;
-                if (dateFilter && !(h.time || '').startsWith(dateFilter)) return false;
-                return true;
-            });
-            const histTbody = $('#tickets-history-tbody');
-            historyPager.render(histList, (slice) => {
-                histTbody.innerHTML = slice.length
-                    ? slice.map((h) => `
-                        <tr>
-                            <td style="white-space:nowrap;">${esc(h.time)}</td>
-                            <td><span class="p-badge p-badge--blue p-badge--plain">${esc(h.action)}</span></td>
-                            <td><span class="p-table__primary">${esc(h.target)}</span></td>
-                            <td class="p-table__num">${fmt(h.quantity)}</td>
-                            <td>${esc(h.by)}</td>
-                            <td>${esc(h.notes || '—')}</td>
-                        </tr>
-                    `).join('')
-                    : '<tr><td colspan="6" class="p-table__empty">No ticket history yet.</td></tr>';
-            });
         };
 
-        // ---- Section Dropdown Navigation (Replaces Tabs; Admin-only option removed for Council) ----
-        const sectionSelect = $('#ticket-section-select');
-        if (sectionSelect) {
-            if (!isAdmin) {
-                sectionSelect.querySelector('option[value="councils"]')?.remove();
-            }
-            const switchSection = (target) => {
-                const safeTarget = (!isAdmin && target === 'councils') ? 'assignments' : target;
-                ['assignments', 'councils', 'payments', 'physical', 'history'].forEach((panel) => {
-                    const el = $(`#ticket-panel-${panel}`);
-                    if (el) el.hidden = panel !== safeTarget;
-                });
-                const meta = SECTION_META[safeTarget] || SECTION_META.assignments;
-                $('#tkt-workspace-title').textContent = meta.title;
-                $('#tkt-workspace-sub').textContent = meta.sub;
-            };
-            sectionSelect.addEventListener('change', () => switchSection(sectionSelect.value));
-            switchSection(sectionSelect.value || 'assignments');
-        }
-
-        // ---- Advanced Filter Toggle & Live Count Badge ----
-        const filterBtn = $('#btn-tkt-toggle-filters');
-        const advPanel = $('#tkt-advanced-filters');
-        const filterCountEl = $('#tkt-filter-count');
-        const advSelectors = ['#tkt-filter-payment', '#tkt-filter-physical', '#tkt-filter-council', '#tkt-filter-assigned-by', '#tkt-filter-date'];
-
-        const updateFilterBadge = () => {
-            if (!filterCountEl) return;
-            const active = advSelectors.filter((sel) => {
-                if (sel === '#tkt-filter-council' && !isAdmin) return false;
-                return Boolean($(sel)?.value);
-            }).length;
-            filterCountEl.textContent = String(active);
-            filterCountEl.hidden = active === 0;
-        };
-
-        filterBtn?.addEventListener('click', () => {
-            if (!advPanel) return;
-            const willOpen = advPanel.hidden;
-            advPanel.hidden = !willOpen;
-            filterBtn.classList.toggle('is-open', willOpen);
-            filterBtn.setAttribute('aria-expanded', String(willOpen));
-        });
-
-        // ---- Filters (applies across all sections and resets all pagers) ----
-        const onFilter = () => {
-            assignmentsPager.reset();
+        // Section switcher & filters
+        $('#ticket-section-select')?.addEventListener('change', (e) => {
+            activeTab = e.target.value;
             councilsPager.reset();
             paymentsPager.reset();
-            physicalPager.reset();
             historyPager.reset();
-            updateFilterBadge();
             render();
-        };
-        ['#tkt-search', ...advSelectors].forEach((sel) => {
-            $(sel)?.addEventListener('input', onFilter);
-            $(sel)?.addEventListener('change', onFilter);
         });
+
+        $('#btn-tkt-toggle-filters')?.addEventListener('click', (e) => {
+            const panel = $('#tkt-advanced-filters');
+            if (!panel) return;
+            const open = panel.hidden;
+            panel.hidden = !open;
+            e.currentTarget.setAttribute('aria-expanded', String(open));
+        });
+
         $('#tkt-reset-filters')?.addEventListener('click', () => {
-            ['#tkt-search', ...advSelectors].forEach((sel) => {
-                const el = $(sel);
-                if (el) el.value = '';
-            });
-            assignmentsPager.reset();
-            councilsPager.reset();
-            paymentsPager.reset();
-            physicalPager.reset();
-            historyPager.reset();
-            updateFilterBadge();
+            if ($('#tkt-search')) $('#tkt-search').value = '';
+            if ($('#tkt-filter-payment')) $('#tkt-filter-payment').value = '';
+            if ($('#tkt-filter-date')) $('#tkt-filter-date').value = '';
+            updateFilterCount();
             render();
         });
-        updateFilterBadge();
 
-        // ---- MODAL 1: Allocate Ticket Range to Council (Admin Only) ----
+        ['#tkt-search', '#tkt-filter-payment', '#tkt-filter-date'].forEach((sel) => {
+            $(sel)?.addEventListener('input', () => { updateFilterCount(); render(); });
+            $(sel)?.addEventListener('change', () => { updateFilterCount(); render(); });
+        });
+
+        // Proof lightbox shortcuts
+        $('#btn-proof-approve')?.addEventListener('click', (e) => {
+            const alloc = (loadTicketsData().tickets.councilRanges || []).find((x) => x.id === activeProofAllocationId);
+            if (alloc) approveAllocation(alloc, e.currentTarget);
+        });
+        $('#btn-proof-reject')?.addEventListener('click', () => {
+            const alloc = (loadTicketsData().tickets.councilRanges || []).find((x) => x.id === activeProofAllocationId);
+            if (alloc) openRejectModal(alloc);
+        });
+
+        // Reject payment form
+        $('#reject-payment-form')?.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const form = e.target;
+            const id = form.elements.id.value;
+            const reason = form.elements.reason.value.trim();
+            const alloc = (loadTicketsData().tickets.councilRanges || []).find((x) => x.id === id);
+            if (!alloc?.endpoints?.reject) return;
+
+            const submitBtn = form.querySelector('button[type="submit"]');
+            if (submitBtn) submitBtn.disabled = true;
+            try {
+                const { ok, payload } = await ticketApi(alloc.endpoints.reject, 'POST', { reason });
+                if (!ok) {
+                    Store.toast(firstTicketError(payload, 'Unable to reject payment.'), 'danger');
+                    return;
+                }
+                if (payload.tickets) serverTickets = payload.tickets;
+                closeDialog($('#reject-payment-dialog'));
+                render();
+                Store.toast(payload.message || 'Payment rejected.', 'warning');
+            } catch {
+                Store.toast('Network error while rejecting payment.', 'danger');
+            } finally {
+                if (submitBtn) submitBtn.disabled = false;
+            }
+        });
+
+        // Allocate to Council Member modal
         const updateCouncilCalc = () => {
-            const s = parseInt($('#ccl-start').value, 10);
-            const e = parseInt($('#ccl-end').value, 10);
-            if (!Number.isNaN(s) && !Number.isNaN(e) && e >= s && s >= 1 && e <= 30000) {
+            const s = parseInt($('#ccl-start')?.value || '', 10);
+            const e = parseInt($('#ccl-end')?.value || '', 10);
+            if (!Number.isNaN(s) && !Number.isNaN(e) && s >= 1 && e <= 30000 && e >= s) {
                 $('#ccl-calc-qty').textContent = fmt(e - s + 1);
                 $('#ccl-calc-range').textContent = Store.formatTicketRange(s, e);
             } else {
@@ -3980,7 +4122,18 @@
         $('#ccl-end')?.addEventListener('input', updateCouncilCalc);
 
         $('#btn-open-allocate-council')?.addEventListener('click', () => {
-            $('#allocate-council-form').reset();
+            const form = $('#allocate-council-form');
+            form.reset();
+            const memberSelect = $('#ccl-member');
+            const members = Array.isArray(serverTickets?.councilMembers) ? serverTickets.councilMembers : [];
+            if (memberSelect) {
+                memberSelect.innerHTML = members.length
+                    ? `<option value="">Select a Council Member…</option>${members.map((m) => `<option value="${m.id}">${esc(m.name)} (${esc(m.email)})</option>`).join('')}`
+                    : '<option value="">No active Council Members found — add one in Settings</option>';
+            }
+            if (form.elements.pricePerTicket && serverTickets?.defaultPricePerTicket) {
+                form.elements.pricePerTicket.value = serverTickets.defaultPricePerTicket;
+            }
             $('#ccl-error').hidden = true;
             updateCouncilCalc();
             openDialog($('#allocate-council-dialog'));
@@ -3989,15 +4142,14 @@
         $('#allocate-council-form')?.addEventListener('submit', async (e) => {
             e.preventDefault();
             const form = e.target;
-            const council = form.elements.council.value.trim();
+            const councilUserId = parseInt(form.elements.councilUserId?.value || '', 10);
             const start = parseInt(form.elements.startNumber.value, 10);
             const end = parseInt(form.elements.endNumber.value, 10);
-            const canApprovePayments = form.elements.canApprovePayments.checked;
             const notes = form.elements.notes.value.trim();
             const err = $('#ccl-error');
 
-            if (!council) {
-                err.textContent = 'Please enter a Council name.';
+            if (Number.isNaN(councilUserId) || councilUserId <= 0) {
+                err.textContent = 'Please select a Council Member.';
                 err.hidden = false;
                 return;
             }
@@ -4012,12 +4164,15 @@
             err.hidden = true;
 
             try {
+                const pricePerTicket = parseFloat(form.elements.pricePerTicket?.value || '100') || 100;
+                const paymentDeadline = (form.elements.paymentDeadline?.value || '').trim() || null;
                 const url = serverTickets?.endpoints?.storeAllocation || '/portal/tickets/council-allocations';
                 const { ok, payload } = await ticketApi(url, 'POST', {
-                    council,
+                    council_user_id: councilUserId,
                     start_number: start,
                     end_number: end,
-                    can_approve_payments: canApprovePayments,
+                    price_per_ticket: pricePerTicket,
+                    payment_deadline: paymentDeadline,
                     notes,
                 });
 
@@ -4030,1023 +4185,91 @@
                 if (payload.tickets) serverTickets = payload.tickets;
                 closeDialog($('#allocate-council-dialog'));
                 render();
-                Store.toast(payload.message || 'Council allocation saved.', 'success');
+                Store.toast(payload.message || 'Ticket allocation saved.', 'success');
             } catch {
-                err.textContent = 'Network error while saving council allocation.';
+                err.textContent = 'Network error while saving ticket allocation.';
                 err.hidden = false;
             } finally {
                 if (submitBtn) submitBtn.disabled = false;
             }
         });
 
-        // ---- MODAL 2: Individual Ticket Assignment (3 Steps: Inputs → Confirm → Saved Link) ----
-        let lastCreatedAssignmentId = null;
-
-        const updateIndCalc = () => {
-            const s = parseInt($('#ind-start').value, 10);
-            const e = parseInt($('#ind-end').value, 10);
-            const p = parseFloat($('#ind-price').value);
-            if (!Number.isNaN(s) && !Number.isNaN(e) && e >= s && s >= 1 && e <= 30000) {
-                const qty = e - s + 1;
-                const total = Number.isNaN(p) || p < 0 ? 0 : qty * p;
-                $('#ind-calc-qty').textContent = `${fmt(qty)} ticket${qty === 1 ? '' : 's'}`;
-                $('#ind-calc-total').textContent = Store.formatCurrency(total);
-            } else {
-                $('#ind-calc-qty').textContent = '0 tickets';
-                $('#ind-calc-total').textContent = Store.formatCurrency(0);
-            }
-        };
-        ['#ind-start', '#ind-end', '#ind-price'].forEach((sel) => $(sel)?.addEventListener('input', updateIndCalc));
-
-        const validateIndividualRange = (data, start, end) => {
-            if (Number.isNaN(start) || Number.isNaN(end) || start < 1 || end > 30000 || start > end) {
-                return { ok: false, error: 'Ticket range must be within 000001–030000 with Starting # ≤ Ending #.' };
-            }
-            const activeConflict = (data.tickets.individualAssignments || []).find(
-                (a) => a.assignmentStatus === 'Assigned' && Store.rangesOverlap(start, end, a.startNumber, a.endNumber),
-            );
-            if (activeConflict) {
-                return {
-                    ok: false,
-                    error: `Ticket range overlaps active assignment ${activeConflict.id} (${activeConflict.participantName}: ${Store.formatTicketRange(activeConflict.startNumber, activeConflict.endNumber)}).`,
-                };
-            }
-            if (!isAdmin) {
-                const myRanges = (data.tickets.councilRanges || []).filter((r) => r.council === councilName);
-                const containing = myRanges.find((r) => start >= r.startNumber && end <= r.endNumber);
-                if (!containing) {
-                    const allowed = myRanges.map((r) => Store.formatTicketRange(r.startNumber, r.endNumber)).join(', ') || 'None';
-                    return {
-                        ok: false,
-                        error: `Outside ${councilName}'s allocated range. Permitted range(s): ${allowed}.`,
-                    };
-                }
-                return { ok: true, council: councilName };
-            }
-            // Admin: check if range falls completely inside one council's range, partially overlaps, or is direct admin
-            const overlappingCouncils = (data.tickets.councilRanges || []).filter((r) => Store.rangesOverlap(start, end, r.startNumber, r.endNumber));
-            if (overlappingCouncils.length === 0) {
-                return { ok: true, council: null };
-            }
-            if (overlappingCouncils.length === 1 && start >= overlappingCouncils[0].startNumber && end <= overlappingCouncils[0].endNumber) {
-                return { ok: true, council: overlappingCouncils[0].council };
-            }
-            return {
-                ok: false,
-                error: `Range spans across council boundaries (${overlappingCouncils.map((r) => `${r.council} ${Store.formatTicketRange(r.startNumber, r.endNumber)}`).join(', ')}). Keep assignment within a single council or unallocated pool.`,
-            };
-        };
-
-        $('#btn-open-assign-individual')?.addEventListener('click', () => {
-            const data = loadTicketsData();
-            const stats = Store.computeTicketStats(data, session.role, councilName);
-            const form = $('#assign-individual-form');
-            form.reset();
-            form.elements.pricePerTicket.value = data.tickets.defaultPricePerTicket || 100;
-            $('#ind-step-1').hidden = false;
-            $('#ind-step-2').hidden = true;
-            $('#ind-step-3').hidden = true;
-            $('#ind-error').hidden = true;
-            if (!isAdmin) {
-                const allowed = stats.myRanges.map((r) => Store.formatTicketRange(r.startNumber, r.endNumber)).join(', ') || 'None';
-                $('#ind-range-hint').textContent = `${councilName} permitted range: ${allowed} (${fmt(stats.available)} tickets available)`;
-            } else {
-                $('#ind-range-hint').textContent = `Global inventory: 000001–030000 (${fmt(stats.available)} unallocated pool tickets available)`;
-            }
-            updateIndCalc();
-            openDialog($('#assign-individual-dialog'));
-        });
-
-        $('#btn-ind-review')?.addEventListener('click', () => {
-            const data = loadTicketsData();
-            const form = $('#assign-individual-form');
-            const name = form.elements.participantName.value.trim();
-            const email = form.elements.email.value.trim();
-            const contact = form.elements.contactNumber.value.trim();
-            const start = parseInt(form.elements.startNumber.value, 10);
-            const end = parseInt(form.elements.endNumber.value, 10);
-            const price = parseFloat(form.elements.pricePerTicket.value);
-            const err = $('#ind-error');
-
-            if (!name || !email) {
-                err.textContent = 'Participant Full Name and Email Address are required.';
-                err.hidden = false;
-                return;
-            }
-            if (Number.isNaN(price) || price <= 0) {
-                err.textContent = 'Enter a valid Price Per Ticket greater than 0.';
-                err.hidden = false;
-                return;
-            }
-            const check = validateIndividualRange(data, start, end);
-            if (!check.ok) {
-                err.textContent = check.error;
-                err.hidden = false;
-                return;
-            }
-
-            err.hidden = true;
-            const qty = end - start + 1;
-            const total = qty * price;
-            $('#ind-confirm-list').innerHTML = `
-                <div class="detail-row"><dt>Participant</dt><dd>${esc(name)}</dd></div>
-                <div class="detail-row"><dt>Email Address</dt><dd>${esc(email)}</dd></div>
-                <div class="detail-row"><dt>Contact Number</dt><dd>${esc(contact || '—')}</dd></div>
-                <div class="detail-row"><dt>Ticket Range</dt><dd><strong>${esc(Store.formatTicketRange(start, end))}</strong></dd></div>
-                <div class="detail-row"><dt>Quantity</dt><dd>${fmt(qty)} tickets</dd></div>
-                <div class="detail-row"><dt>Price Per Ticket</dt><dd>${Store.formatCurrency(price)}</dd></div>
-                <div class="detail-row"><dt>Total Amount</dt><dd><strong>${Store.formatCurrency(total)}</strong></dd></div>
-                <div class="detail-row"><dt>Allocation Scope</dt><dd>${esc(check.council || 'Direct Admin Pool')}</dd></div>
-                <div class="detail-row"><dt>Assigned By</dt><dd>${esc(actorLabel)}</dd></div>
-            `;
-            $('#ind-step-1').hidden = true;
-            $('#ind-step-2').hidden = false;
-        });
-
-        $('#btn-ind-back')?.addEventListener('click', () => {
-            $('#ind-step-1').hidden = false;
-            $('#ind-step-2').hidden = true;
-        });
-
-        $('#assign-individual-form')?.addEventListener('submit', async (e) => {
-            e.preventDefault();
-            const form = e.target;
-            const name = form.elements.participantName.value.trim();
-            const email = form.elements.email.value.trim();
-            const contact = form.elements.contactNumber.value.trim();
-            const start = parseInt(form.elements.startNumber.value, 10);
-            const end = parseInt(form.elements.endNumber.value, 10);
-            const price = parseFloat(form.elements.pricePerTicket.value);
-
-            const submitBtn = form.querySelector('button[type="submit"]');
-            if (submitBtn) submitBtn.disabled = true;
-
-            try {
-                const url = serverTickets?.endpoints?.storeAssignment || '/portal/tickets/assignments';
-                const { ok, payload } = await ticketApi(url, 'POST', {
-                    participant_name: name,
-                    email,
-                    contact_number: contact,
-                    start_number: start,
-                    end_number: end,
-                    price_per_ticket: price,
-                });
-
-                if (!ok || !payload.assignment) {
-                    $('#ind-step-1').hidden = false;
-                    $('#ind-step-2').hidden = true;
-                    $('#ind-error').textContent = firstTicketError(payload, 'Unable to assign ticket range.');
-                    $('#ind-error').hidden = false;
-                    return;
-                }
-
-                if (payload.tickets) serverTickets = payload.tickets;
-                render();
-
-                const record = payload.assignment;
-                lastCreatedAssignmentId = record.id;
-                $('#ind-done-list').innerHTML = `
-                    <div class="detail-row"><dt>Assignment Ref</dt><dd><strong>${esc(record.id)}</strong></dd></div>
-                    <div class="detail-row"><dt>Participant</dt><dd>${esc(record.participantName)} (${esc(record.email)})</dd></div>
-                    <div class="detail-row"><dt>Ticket Range</dt><dd><strong>${esc(Store.formatTicketRange(record.startNumber, record.endNumber))}</strong> (${fmt(record.quantity)} tickets)</dd></div>
-                    <div class="detail-row"><dt>Total Amount</dt><dd><strong>${Store.formatCurrency(record.totalAmount)}</strong></dd></div>
-                `;
-                $('#ind-done-url').textContent = paymentPathFor(record);
-                $('#btn-ind-open-link').href = paymentPathFor(record);
-                $('#ind-step-2').hidden = true;
-                $('#ind-step-3').hidden = false;
-                Store.toast(payload.message || `Assigned ${fmt(record.quantity)} tickets to ${record.participantName}.`, 'success');
-            } catch {
-                $('#ind-step-1').hidden = false;
-                $('#ind-step-2').hidden = true;
-                $('#ind-error').textContent = 'Network error while saving ticket assignment.';
-                $('#ind-error').hidden = false;
-            } finally {
-                if (submitBtn) submitBtn.disabled = false;
-            }
-        });
-
-        $('#btn-ind-copy-link')?.addEventListener('click', () => {
-            const data = loadTicketsData();
-            const asn = data.tickets.individualAssignments.find((a) => a.id === lastCreatedAssignmentId);
-            if (asn) copyToClipboard(paymentUrlFor(asn));
-        });
-
-        $('#btn-ind-preview-email')?.addEventListener('click', () => {
-            if (!lastCreatedAssignmentId) return;
-            closeDialog($('#assign-individual-dialog'));
-            openEmailModal(lastCreatedAssignmentId);
-        });
-
-        // ---- MODAL 3: Assignment Details (Clean Tabbed Layout) ----
-        const setAsndetTab = (tabName) => {
-            $$('[data-asndet-tab]').forEach((t) => {
-                const active = t.dataset.asndetTab === tabName;
-                t.classList.toggle('is-active', active);
-                t.setAttribute('aria-selected', String(active));
-            });
-            $$('[data-asndet-panel]').forEach((p) => {
-                p.hidden = p.dataset.asndetPanel !== tabName;
-            });
-        };
-
-        $$('[data-asndet-tab]').forEach((tabBtn) => {
-            tabBtn.addEventListener('click', () => setAsndetTab(tabBtn.dataset.asndetTab));
-        });
-
-        const openDetailModal = (id) => {
-            const data = loadTicketsData();
-            const asn = getScopedAssignment(data, id);
-            if (!asn) return;
-            activeDetailId = id;
-            setAsndetTab('overview');
-
-            $('#asndet-title').textContent = asn.participantName;
-            $('#asndet-id').textContent = asn.id;
-
-            $('#asndet-left').innerHTML = `
-                <div class="detail-row"><dt>Email</dt><dd>${esc(asn.email)}</dd></div>
-                <div class="detail-row"><dt>Contact</dt><dd>${esc(asn.contactNumber || '—')}</dd></div>
-                <div class="detail-row"><dt>Ticket Range</dt><dd><strong>${esc(Store.formatTicketRange(asn.startNumber, asn.endNumber))}</strong> (${fmt(asn.quantity)} tickets)</dd></div>
-                <div class="detail-row"><dt>Total Amount</dt><dd>${Store.formatCurrency(asn.pricePerTicket)} × ${fmt(asn.quantity)} = <strong>${Store.formatCurrency(asn.totalAmount)}</strong></dd></div>
-                <div class="detail-row"><dt>Assigned By</dt><dd>${esc(asn.assignedBy)} · ${esc(asn.assignedAt)}</dd></div>
-            `;
-
-            const digitalInfo = asn.paymentStatus === 'Paid'
-                ? `${asn.digitalTicketStatus} (${fmt(asn.quantity)} official entries ready)`
-                : 'Available after payment approval';
-
-            $('#asndet-right').innerHTML = `
-                <div class="detail-row"><dt>Scope</dt><dd>${esc(asn.council || 'Direct Admin Pool')}</dd></div>
-                <div class="detail-row"><dt>Proof Submitted</dt><dd>${esc(asn.paymentProof?.submittedAt || 'Not yet submitted')}</dd></div>
-                <div class="detail-row"><dt>Reviewed By</dt><dd>${esc(asn.paymentReviewedBy ? `${asn.paymentReviewedBy} (${asn.paymentReviewedAt})` : 'Pending review')}</dd></div>
-                <div class="detail-row"><dt>Digital Tickets</dt><dd>${esc(digitalInfo)}</dd></div>
-            `;
-
-            // Dedicated Physical Distribution section inside View modal
-            const releasedQty = Number(asn.physicalReleasedQty || 0);
-            const remQty = Math.max(0, asn.quantity - releasedQty);
-            const isCancelled = asn.assignmentStatus === 'Cancelled';
-            const isPaid = asn.paymentStatus === 'Paid';
-            $('#asndet-phys-summary').textContent = isPaid
-                ? `${fmt(releasedQty)} of ${fmt(asn.quantity)} paid tickets released · ${fmt(remQty)} remaining (${asn.physicalStatus})`
-                : 'Physical tickets can only be released once payment is approved.';
-
-            const releases = asn.physicalReleases || [];
-            const physDetails = $('#asndet-phys-details');
-            if (releases.length) {
-                physDetails.hidden = false;
-                $('#asndet-phys-count').textContent = fmt(releases.length);
-                $('#asndet-phys-list').innerHTML = releases.map((r) => `
-                    <li>
-                        <strong>${esc(Store.formatTicketRange(r.startNumber, r.endNumber))}</strong> (${fmt(r.quantity)} tickets)
-                        · ${esc(r.releasedAt)} by ${esc(r.releasedBy)}
-                        ${r.notes ? `<div class="p-help">${esc(r.notes)}</div>` : ''}
-                    </li>
-                `).join('');
-            } else {
-                physDetails.hidden = true;
-            }
-
-            // Proof of Payment tab
-            const proofCard = $('#asndet-proof-card');
-            const proofEmpty = $('#asndet-proof-empty');
-            if (asn.paymentProof) {
-                if (proofCard) proofCard.hidden = false;
-                if (proofEmpty) proofEmpty.hidden = true;
-                const proofImg = $('#asndet-proof-img');
-                if (proofImg) proofImg.src = buildMockReceiptImage(asn);
-                const proofMeta = $('#asndet-proof-meta');
-                if (proofMeta) {
-                    proofMeta.textContent = `${asn.paymentProof.fileName || 'receipt'} · Submitted ${asn.paymentProof.submittedAt || ''}`;
-                }
-            } else {
-                if (proofCard) proofCard.hidden = true;
-                if (proofEmpty) proofEmpty.hidden = false;
-            }
-
-            $('#asndet-pay-url').textContent = paymentPathFor(asn);
-            $('#btn-asndet-open').href = paymentPathFor(asn);
-
-            const rejBox = $('#asndet-reject-box');
-            if (asn.paymentStatus === 'Rejected' && asn.rejectionReason) {
-                $('#asndet-reject-text').textContent = `Rejection reason: ${asn.rejectionReason}`;
-                rejBox.hidden = false;
-            } else {
-                rejBox.hidden = true;
-            }
-
-            $('#btn-asndet-cancel').hidden = isCancelled || isPaid;
-            $('#btn-asndet-digital').hidden = isCancelled || !isPaid;
-            $('#btn-asndet-physical').hidden = isCancelled || !isPaid || remQty <= 0;
-
-            openDialog($('#assignment-detail-dialog'));
-        };
-
-        $('#btn-asndet-copy')?.addEventListener('click', () => {
-            const data = loadTicketsData();
-            const asn = getScopedAssignment(data, activeDetailId);
-            if (asn) copyToClipboard(paymentUrlFor(asn));
-        });
-        $('#btn-asndet-email')?.addEventListener('click', () => {
-            if (!activeDetailId) return;
-            closeDialog($('#assignment-detail-dialog'));
-            openEmailModal(activeDetailId);
-        });
-        const openDetailProofLightbox = () => {
-            if (!activeDetailId) return;
-            closeDialog($('#assignment-detail-dialog'));
-            openProofModal(activeDetailId);
-        };
-        $('#btn-asndet-proof-fullscreen')?.addEventListener('click', openDetailProofLightbox);
-        $('#asndet-proof-stage')?.addEventListener('click', openDetailProofLightbox);
-        $('#btn-asndet-digital')?.addEventListener('click', () => {
-            if (!activeDetailId) return;
-            closeDialog($('#assignment-detail-dialog'));
-            openDigitalModal(activeDetailId);
-        });
-        $('#btn-asndet-physical')?.addEventListener('click', () => {
-            if (!activeDetailId) return;
-            closeDialog($('#assignment-detail-dialog'));
-            openPhysicalModal(activeDetailId);
-        });
-        $('#btn-asndet-cancel')?.addEventListener('click', () => {
-            if (!activeDetailId) return;
-            closeDialog($('#assignment-detail-dialog'));
-            openCancelModal(activeDetailId);
-        });
-
-        // ---- PAYMENT VERIFICATION (Approve, Reject, Proof Lightbox) ----
-        const approveTicketPayment = async (id) => {
-            const data = loadTicketsData();
-            const asn = getScopedAssignment(data, id);
-            if (!asn?.endpoints?.approve) return;
-
-            try {
-                const { ok, payload } = await ticketApi(asn.endpoints.approve, 'POST');
-                if (!ok) {
-                    Store.toast(firstTicketError(payload, 'Unable to approve payment.'), 'danger');
-                    return;
-                }
-                if (payload.tickets) serverTickets = payload.tickets;
-                render();
-                Store.toast(payload.message || 'Payment approved and digital tickets generated.', 'success');
-            } catch {
-                Store.toast('Network error while approving ticket payment.', 'danger');
-            }
-        };
-
-        const openProofModal = (id) => {
-            const data = loadTicketsData();
-            const stats = Store.computeTicketStats(data, session.role, councilName);
-            const asn = getScopedAssignment(data, id);
-            if (!asn || !asn.paymentProof) return;
-            if (asn.paymentProof.isPdf && asn.paymentProof.imageUrl) {
-                window.open(asn.paymentProof.imageUrl, '_blank', 'noopener');
-            }
-            activeProofId = id;
-
-            $('#tkt-proof-title').textContent = `Payment Proof — ${asn.participantName}`;
-            $('#tkt-proof-sub').textContent = `${asn.id} · Range ${Store.formatTicketRange(asn.startNumber, asn.endNumber)} · ${Store.formatCurrency(asn.totalAmount)}`;
-            $('#tkt-proof-img').src = buildMockReceiptImage(asn);
-            $('#tkt-proof-meta').textContent = `File: ${asn.paymentProof.fileName} · Submitted: ${asn.paymentProof.submittedAt}`;
-
-            const canReview = (isAdmin || stats.canApprovePayments) && asn.paymentStatus === 'Payment Submitted';
-            $('#btn-proof-approve').hidden = !canReview;
-            $('#btn-proof-reject').hidden = !canReview;
-            openDialog($('#ticket-proof-dialog'));
-        };
-
-        $('#btn-proof-approve')?.addEventListener('click', () => {
-            if (!activeProofId) return;
-            closeDialog($('#ticket-proof-dialog'));
-            approveTicketPayment(activeProofId);
-        });
-        $('#btn-proof-reject')?.addEventListener('click', () => {
-            if (!activeProofId) return;
-            closeDialog($('#ticket-proof-dialog'));
-            openRejectModal(activeProofId);
-        });
-
-        const openRejectModal = (id) => {
-            const form = $('#reject-payment-form');
-            form.reset();
-            form.elements.id.value = id;
-            openDialog($('#reject-payment-dialog'));
-        };
-
-        $('#reject-payment-form')?.addEventListener('submit', async (e) => {
-            e.preventDefault();
-            const data = loadTicketsData();
-            const id = e.target.elements.id.value;
-            const reason = e.target.elements.reason.value.trim();
-            const asn = getScopedAssignment(data, id);
-            if (!asn?.endpoints?.reject || !reason) return;
-
-            const submitBtn = e.target.querySelector('button[type="submit"]');
-            if (submitBtn) submitBtn.disabled = true;
-
-            try {
-                const { ok, payload } = await ticketApi(asn.endpoints.reject, 'POST', { reason });
-                if (!ok) {
-                    Store.toast(firstTicketError(payload, 'Unable to reject payment.'), 'danger');
-                    return;
-                }
-                if (payload.tickets) serverTickets = payload.tickets;
-                closeDialog($('#reject-payment-dialog'));
-                render();
-                Store.toast(payload.message || 'Payment rejected. Tickets remain reserved.', 'warning');
-            } catch {
-                Store.toast('Network error while rejecting ticket payment.', 'danger');
-            } finally {
-                if (submitBtn) submitBtn.disabled = false;
-            }
-        });
-
-        // ---- MODAL 6: Digital Tickets (Official Physical-Style Ticket + Perforated Stub) ----
-        const renderFeaturedDigitalTicket = (asn, ticketNo) => {
-            activeDigitalTicketNo = ticketNo;
-            const formattedNo = Store.formatTicketNo(ticketNo);
-            const code = Store.ticketVerificationCode(asn.id, ticketNo);
-            const qrUrl = renderQrDataUrl(`${code}|${asn.id}|${formattedNo}`, 4);
-            $('#dig-featured-card').innerHTML = `
-                <div class="digital-ticket">
-                    <div class="digital-ticket__main">
-                        <div class="digital-ticket__top">
-                            <div class="digital-ticket__brand">
-                                <img src="/images/lions-logo.png" alt="Lions Club logo">
-                                <div>
-                                    <strong>LIONS CLUB</strong>
-                                    <span>Lions Club Official Event</span>
-                                </div>
-                            </div>
-                            <span class="digital-ticket__label">Official Ticket</span>
-                        </div>
-                        <div class="digital-ticket__content">
-                            <div class="digital-ticket__hero">
-                                <div>
-                                    <span class="digital-ticket__num-label">Ticket Number</span>
-                                    <strong class="digital-ticket__no">#${esc(formattedNo)}</strong>
-                                </div>
-                                <span class="digital-ticket__paid-tag">✓ Payment Confirmed · Paid</span>
-                            </div>
-                            <div class="digital-ticket__meta">
-                                <div><span>Ticket Holder</span><strong>${esc(asn.participantName)}</strong></div>
-                                <div><span>Assignment Ref</span><strong style="font-family:monospace;">${esc(asn.id)}</strong></div>
-                                <div><span>Event Date</span><strong>TBA (Official Event Date)</strong></div>
-                            </div>
-                        </div>
-                    </div>
-                    <div class="digital-ticket__stub">
-                        <span class="digital-ticket__stub-title">Official Entry Stub</span>
-                        <div class="digital-ticket__qr">
-                            ${qrUrl ? `<img src="${qrUrl}" alt="QR for ticket #${esc(formattedNo)}">` : '<span class="p-help">QR Ready</span>'}
-                        </div>
-                        <strong class="digital-ticket__stub-no">#${esc(formattedNo)}</strong>
-                        <code>${esc(code)}</code>
-                        <span class="digital-ticket__stub-foot">Digital &amp; physical copy represent one official entry</span>
-                    </div>
-                </div>
-            `;
-        };
-
-        const renderDigitalTicketTable = (asn) => {
-            const total = asn.quantity;
-            const totalPages = Math.max(1, Math.ceil(total / DIGITAL_PAGE_SIZE));
-            activeDigitalPage = Math.max(1, Math.min(activeDigitalPage, totalPages));
-            const startOffset = (activeDigitalPage - 1) * DIGITAL_PAGE_SIZE;
-            const endOffset = Math.min(total - 1, startOffset + DIGITAL_PAGE_SIZE - 1);
-
-            const tbody = $('#dig-tickets-tbody');
-            const rowsHtml = [];
-            for (let offset = startOffset; offset <= endOffset; offset++) {
-                const tNo = asn.startNumber + offset;
-                const code = Store.ticketVerificationCode(asn.id, tNo);
-                const isSelected = tNo === activeDigitalTicketNo;
-                rowsHtml.push(`
-                    <tr${isSelected ? ' style="background:var(--blue-50);"' : ''}>
-                        <td><span class="p-table__id">#${esc(Store.formatTicketNo(tNo))}</span></td>
-                        <td><span class="p-table__primary">${esc(asn.participantName)}</span></td>
-                        <td><code style="font-size:12px;">${esc(code)}</code></td>
-                        <td>${Store.statusBadge('Paid')}</td>
-                        <td><button type="button" class="p-btn p-btn--ghost p-btn--sm" data-pick-dig-tkt="${tNo}">Preview</button></td>
-                    </tr>
-                `);
-            }
-            tbody.innerHTML = rowsHtml.join('');
-            $$('[data-pick-dig-tkt]').forEach((btn) => {
-                btn.addEventListener('click', () => {
-                    renderFeaturedDigitalTicket(asn, parseInt(btn.dataset.pickDigTkt, 10));
-                    renderDigitalTicketTable(asn);
-                });
-            });
-
-            // Lightweight virtual pagination bar attached right after the table wrap
-            const tableWrap = tbody.closest('.p-table-wrap');
-            let pagerBar = tableWrap.nextElementSibling;
-            if (!pagerBar || !pagerBar.classList.contains('p-pagination')) {
-                pagerBar = document.createElement('div');
-                pagerBar.className = 'p-pagination';
-                tableWrap.after(pagerBar);
-            }
-            pagerBar.innerHTML = `
-                <span class="p-pagination__info">Showing <strong>${fmt(startOffset + 1)}–${fmt(endOffset + 1)}</strong> of <strong>${fmt(total)}</strong> digital tickets (Page ${fmt(activeDigitalPage)} of ${fmt(totalPages)})</span>
-                <div class="p-pagination__controls">
-                    <button type="button" class="p-pagination__btn" id="dig-prev" ${activeDigitalPage <= 1 ? 'disabled' : ''}>Prev</button>
-                    <button type="button" class="p-pagination__btn" id="dig-next" ${activeDigitalPage >= totalPages ? 'disabled' : ''}>Next</button>
-                </div>
-            `;
-            $('#dig-prev')?.addEventListener('click', () => {
-                activeDigitalPage -= 1;
-                renderDigitalTicketTable(asn);
-            });
-            $('#dig-next')?.addEventListener('click', () => {
-                activeDigitalPage += 1;
-                renderDigitalTicketTable(asn);
-            });
-        };
-
-        const openDigitalModal = (id) => {
-            const data = loadTicketsData();
-            const asn = getScopedAssignment(data, id);
-            if (!asn || asn.paymentStatus !== 'Paid') {
-                Store.toast('Official digital tickets are only generated after payment is approved.', 'warning');
-                return;
-            }
-            activeDigitalId = id;
-            activeDigitalPage = 1;
-            $('#dig-tkt-title').textContent = `Digital Tickets — ${asn.participantName}`;
-            $('#dig-tkt-sub').textContent = `${asn.id} · Range ${Store.formatTicketRange(asn.startNumber, asn.endNumber)} (${fmt(asn.quantity)} unique entries)`;
-            $('#dig-jump-input').min = asn.startNumber;
-            $('#dig-jump-input').max = asn.endNumber;
-            $('#dig-jump-input').value = asn.startNumber;
-            renderFeaturedDigitalTicket(asn, asn.startNumber);
-            renderDigitalTicketTable(asn);
-            openDialog($('#digital-tickets-dialog'));
-        };
-
-        $('#btn-dig-jump')?.addEventListener('click', () => {
-            const data = loadTicketsData();
-            const asn = getScopedAssignment(data, activeDigitalId);
-            if (!asn) return;
-            const target = parseInt($('#dig-jump-input').value, 10);
-            if (Number.isNaN(target) || target < asn.startNumber || target > asn.endNumber) {
-                Store.toast(`Enter a ticket number between ${Store.formatTicketNo(asn.startNumber)} and ${Store.formatTicketNo(asn.endNumber)}.`, 'warning');
-                return;
-            }
-            activeDigitalPage = Math.floor((target - asn.startNumber) / DIGITAL_PAGE_SIZE) + 1;
-            renderFeaturedDigitalTicket(asn, target);
-            renderDigitalTicketTable(asn);
-        });
-
-        $('#btn-dig-download-one')?.addEventListener('click', () => {
-            const data = loadTicketsData();
-            const asn = getScopedAssignment(data, activeDigitalId);
-            if (!asn || !activeDigitalTicketNo) return;
-            const formattedNo = Store.formatTicketNo(activeDigitalTicketNo);
-            const code = Store.ticketVerificationCode(asn.id, activeDigitalTicketNo);
-            const canvas = document.createElement('canvas');
-            canvas.width = 860;
-            canvas.height = 320;
-            const ctx = canvas.getContext('2d');
-
-            // Crisp print-friendly white ticket with Lions blue border
-            ctx.fillStyle = '#ffffff';
-            ctx.fillRect(0, 0, 860, 320);
-            ctx.strokeStyle = '#00338d';
-            ctx.lineWidth = 4;
-            ctx.strokeRect(2, 2, 856, 316);
-
-            // Top Lions blue header strip + gold accent bar on main section
-            ctx.fillStyle = '#00338d';
-            ctx.fillRect(4, 4, 626, 68);
-            ctx.fillStyle = '#ffc72c';
-            ctx.fillRect(4, 72, 626, 6);
-
-            ctx.fillStyle = '#ffffff';
-            ctx.font = 'bold 20px system-ui, sans-serif';
-            ctx.fillText('LIONS CLUB', 26, 34);
-            ctx.fillStyle = '#dbe7ff';
-            ctx.font = '500 13px system-ui, sans-serif';
-            ctx.fillText('Lions Club Official Event', 26, 54);
-
-            // Gold Official Ticket pill
-            ctx.fillStyle = '#ffc72c';
-            ctx.fillRect(468, 22, 142, 28);
-            ctx.fillStyle = '#001845';
-            ctx.font = 'bold 11px system-ui, sans-serif';
-            ctx.fillText('OFFICIAL TICKET', 492, 40);
-
-            // Main ticket body — prominent ticket number
-            ctx.fillStyle = '#62738c';
-            ctx.font = 'bold 11px system-ui, sans-serif';
-            ctx.fillText('TICKET NUMBER', 26, 112);
-            ctx.fillStyle = '#00276d';
-            ctx.font = '900 44px ui-monospace, Menlo, monospace';
-            ctx.fillText(`#${formattedNo}`, 26, 160);
-
-            // Paid indicator
-            ctx.fillStyle = '#e8f7ef';
-            ctx.fillRect(430, 124, 180, 30);
-            ctx.fillStyle = '#14935a';
-            ctx.font = 'bold 12px system-ui, sans-serif';
-            ctx.fillText('✓ PAYMENT CONFIRMED · PAID', 440, 143);
-
-            // Divider & metadata
-            ctx.strokeStyle = '#e2e8f0';
-            ctx.lineWidth = 1;
-            ctx.beginPath();
-            ctx.moveTo(26, 184);
-            ctx.lineTo(610, 184);
-            ctx.stroke();
-
-            ctx.fillStyle = '#62738c';
-            ctx.font = 'bold 11px system-ui, sans-serif';
-            ctx.fillText('TICKET HOLDER', 26, 212);
-            ctx.fillText('ASSIGNMENT REF', 260, 212);
-            ctx.fillText('EVENT DATE', 440, 212);
-
-            ctx.fillStyle = '#0f1b3d';
-            ctx.font = 'bold 15px system-ui, sans-serif';
-            ctx.fillText(asn.participantName.slice(0, 26), 26, 236);
-            ctx.font = 'bold 14px ui-monospace, Menlo, monospace';
-            ctx.fillText(asn.id, 260, 236);
-            ctx.font = 'bold 14px system-ui, sans-serif';
-            ctx.fillText('TBA (Official Date)', 440, 236);
-
-            ctx.fillStyle = '#62738c';
-            ctx.font = '500 11.5px system-ui, sans-serif';
-            ctx.fillText('Digital and physical tickets represent the same single official ticket entry.', 26, 288);
-
-            // Right perforated stub
-            ctx.fillStyle = '#f8fafd';
-            ctx.fillRect(632, 4, 224, 312);
-            ctx.strokeStyle = '#a3bfe8';
-            ctx.lineWidth = 2;
-            ctx.setLineDash([6, 5]);
-            ctx.beginPath();
-            ctx.moveTo(632, 4);
-            ctx.lineTo(632, 316);
-            ctx.stroke();
-            ctx.setLineDash([]);
-
-            ctx.fillStyle = '#00338d';
-            ctx.font = 'bold 11px system-ui, sans-serif';
-            ctx.fillText('OFFICIAL ENTRY STUB', 682, 34);
-            ctx.fillStyle = '#00276d';
-            ctx.font = 'bold 16px ui-monospace, Menlo, monospace';
-            ctx.fillText(`#${formattedNo}`, 708, 228);
-            ctx.fillStyle = '#62738c';
-            ctx.font = 'bold 11px ui-monospace, Menlo, monospace';
-            ctx.fillText(code, 672, 250);
-
-            const qrUrl = renderQrDataUrl(`${code}|${asn.id}|${formattedNo}`, 4);
-            const finishDownload = () => {
-                const a = document.createElement('a');
-                a.href = canvas.toDataURL('image/png');
-                a.download = `lions-ticket-${formattedNo}.png`;
-                a.click();
-                Store.toast(`Downloaded digital ticket #${formattedNo}.`, 'success');
-            };
-            if (qrUrl) {
-                const img = new Image();
-                img.onload = () => {
-                    ctx.fillStyle = '#ffffff';
-                    ctx.fillRect(674, 52, 140, 140);
-                    ctx.strokeStyle = '#dce5f2';
-                    ctx.lineWidth = 1;
-                    ctx.strokeRect(674, 52, 140, 140);
-                    ctx.drawImage(img, 682, 60, 124, 124);
-                    finishDownload();
-                };
-                img.onerror = finishDownload;
-                img.src = qrUrl;
-            } else {
-                finishDownload();
-            }
-        });
-
-        $('#btn-dig-print')?.addEventListener('click', () => {
-            const data = loadTicketsData();
-            const asn = getScopedAssignment(data, activeDigitalId);
-            if (!asn) return;
-            const maxPrint = Math.min(asn.quantity, 20);
-            const cards = [];
-            for (let i = 0; i < maxPrint; i++) {
-                const tNo = asn.startNumber + i;
-                const formattedNo = Store.formatTicketNo(tNo);
-                const code = Store.ticketVerificationCode(asn.id, tNo);
-                const qrUrl = renderQrDataUrl(`${code}|${asn.id}|${formattedNo}`, 3);
-                cards.push(`<div class="ptkt">
-                    <div class="ptkt-main">
-                        <div class="ptkt-top">
-                            <div><strong>LIONS CLUB</strong><span>Lions Club Official Event</span></div>
-                            <span class="ptkt-pill">Official Ticket</span>
-                        </div>
-                        <div class="ptkt-body">
-                            <div class="ptkt-hero">
-                                <div><small>TICKET NUMBER</small><div class="ptkt-no">#${formattedNo}</div></div>
-                                <span class="ptkt-paid">✓ PAID</span>
-                            </div>
-                            <div class="ptkt-meta">
-                                <div><small>HOLDER</small><strong>${esc(asn.participantName)}</strong></div>
-                                <div><small>REF</small><strong>${esc(asn.id)}</strong></div>
-                                <div><small>EVENT DATE</small><strong>TBA</strong></div>
-                            </div>
-                        </div>
-                    </div>
-                    <div class="ptkt-stub">
-                        ${qrUrl ? `<img src="${qrUrl}" width="84" height="84" alt="QR">` : ''}
-                        <strong class="ptkt-stub-no">#${formattedNo}</strong>
-                        <code>${esc(code)}</code>
-                    </div>
-                </div>`);
-            }
-            const win = window.open('', '_blank', 'width=860,height=740');
-            if (!win) {
-                Store.toast('Allow pop-ups to open the printable ticket sheet.', 'warning');
-                return;
-            }
-            win.document.write(`<!doctype html><html><head><title>Printable Tickets — ${esc(asn.id)}</title><style>
-                body{font-family:system-ui,-apple-system,sans-serif;padding:20px;color:#0f1b3d;}
-                .ptkt{display:grid;grid-template-columns:1fr 150px;border:2px solid #00338d;border-radius:10px;overflow:hidden;margin-bottom:14px;page-break-inside:avoid;}
-                .ptkt-top{background:#00338d;color:#fff;padding:8px 14px;border-bottom:3px solid #ffc72c;display:flex;justify-content:space-between;align-items:center;}
-                .ptkt-top strong{display:block;font-size:13px;} .ptkt-top span{font-size:11px;opacity:.85;}
-                .ptkt-pill{background:#ffc72c;color:#001845;font-size:10px;font-weight:800;padding:3px 8px;border-radius:999px;text-transform:uppercase;}
-                .ptkt-body{padding:12px 14px;}
-                .ptkt-hero{display:flex;justify-content:space-between;align-items:flex-end;border-bottom:1px solid #e2e8f0;padding-bottom:8px;margin-bottom:8px;}
-                .ptkt-no{font-family:ui-monospace,Menlo,monospace;font-size:24px;font-weight:900;color:#00276d;}
-                .ptkt-paid{background:#e8f7ef;color:#14935a;font-size:11px;font-weight:800;padding:3px 8px;border-radius:999px;}
-                .ptkt-meta{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;font-size:12px;}
-                small{display:block;font-size:9.5px;color:#62738c;font-weight:700;}
-                .ptkt-stub{border-left:2px dashed #a3bfe8;background:#f8fafd;padding:10px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;text-align:center;}
-                .ptkt-stub-no{font-family:ui-monospace,Menlo,monospace;font-size:12px;color:#00276d;}
-                .ptkt-stub code{font-size:9.5px;color:#62738c;}
-            </style></head><body>
-                <h2 style="margin:0 0 4px;color:#00338d;">Lions Club Tickets — ${esc(asn.participantName)}</h2>
-                <p style="margin:0 0 16px;color:#556;font-size:12.5px;">Range: ${esc(Store.formatTicketRange(asn.startNumber, asn.endNumber))} (${fmt(asn.quantity)} total · showing first ${maxPrint} for print preview)</p>
-                ${cards.join('')}
-                <script>window.onload = function(){ window.print(); };</script>
-            </body></html>`);
-            win.document.close();
-        });
-
-        $('#btn-dig-download-all')?.addEventListener('click', () => {
-            const data = loadTicketsData();
-            const asn = getScopedAssignment(data, activeDigitalId);
-            if (!asn) return;
-            const rows = [];
-            for (let tNo = asn.startNumber; tNo <= asn.endNumber; tNo++) {
-                rows.push([
-                    Store.formatTicketNo(tNo),
-                    asn.participantName,
-                    asn.id,
-                    Store.ticketVerificationCode(asn.id, tNo),
-                    asn.paymentStatus,
-                ]);
-            }
-            Store.downloadCsv(
-                `lions-digital-tickets-${asn.id}.csv`,
-                ['Ticket Number', 'Holder', 'Assignment Ref', 'Verification Code', 'Payment Status'],
-                rows,
-            );
-            Store.toast(`Exported ${fmt(rows.length)} digital ticket entries to CSV.`, 'success');
-        });
-
-        // ---- MODAL 7: Record Physical Distribution (Full & Partial Handover) ----
-        const updatePhysCalc = () => {
-            const s = parseInt($('#phys-start').value, 10);
-            const e = parseInt($('#phys-end').value, 10);
-            if (!Number.isNaN(s) && !Number.isNaN(e) && e >= s) {
-                const qty = e - s + 1;
-                $('#phys-calc-qty').textContent = `${fmt(qty)} ticket${qty === 1 ? '' : 's'} (${Store.formatTicketRange(s, e)})`;
-            } else {
-                $('#phys-calc-qty').textContent = '0 tickets';
-            }
-        };
-        $('#phys-start')?.addEventListener('input', updatePhysCalc);
-        $('#phys-end')?.addEventListener('input', updatePhysCalc);
-
-        const openPhysicalModal = (id) => {
-            const data = loadTicketsData();
-            const asn = getScopedAssignment(data, id);
-            if (!asn || asn.paymentStatus !== 'Paid') {
-                Store.toast('Physical tickets can only be released for Paid assignments.', 'warning');
-                return;
-            }
-            const releasedQty = Number(asn.physicalReleasedQty || 0);
-            const rem = Math.max(0, asn.quantity - releasedQty);
-            const form = $('#physical-release-form');
-            form.reset();
-            form.elements.id.value = asn.id;
-            $('#phys-ro-name').textContent = asn.participantName;
-            $('#phys-ro-ref').textContent = asn.id;
-            $('#phys-ro-range').textContent = Store.formatTicketRange(asn.startNumber, asn.endNumber);
-            $('#phys-ro-paid').textContent = fmt(asn.quantity);
-            $('#phys-ro-prev').textContent = fmt(releasedQty);
-            $('#phys-ro-rem').textContent = fmt(rem);
-
-            // Suggest next unreleased start number
-            const nextStart = (asn.physicalReleases || []).length
-                ? Math.min(asn.endNumber, Math.max(...asn.physicalReleases.map((r) => r.endNumber)) + 1)
-                : asn.startNumber;
-            form.elements.startNumber.min = asn.startNumber;
-            form.elements.startNumber.max = asn.endNumber;
-            form.elements.endNumber.min = asn.startNumber;
-            form.elements.endNumber.max = asn.endNumber;
-            form.elements.startNumber.value = nextStart;
-            form.elements.endNumber.value = asn.endNumber;
-            form.elements.releaseDate.value = todayStamp();
-            form.elements.releasedBy.value = actorLabel;
-            $('#phys-error').hidden = true;
-            updatePhysCalc();
-
-            const histWrap = $('#phys-history-wrap');
-            const histList = $('#phys-history-list');
-            const releases = asn.physicalReleases || [];
-            if (releases.length) {
-                histWrap.hidden = false;
-                $('#phys-history-count').textContent = fmt(releases.length);
-                histList.innerHTML = releases.map((r) => `
-                    <li>
-                        <strong>${esc(Store.formatTicketRange(r.startNumber, r.endNumber))}</strong> (${fmt(r.quantity)} tickets) — ${esc(r.releasedAt)} by ${esc(r.releasedBy)}
-                        ${r.notes ? `<div class="p-help">${esc(r.notes)}</div>` : ''}
-                    </li>
-                `).join('');
-            } else {
-                histWrap.hidden = true;
-            }
-            openDialog($('#physical-release-dialog'));
-        };
-
-        $('#physical-release-form')?.addEventListener('submit', async (e) => {
-            e.preventDefault();
-            const data = loadTicketsData();
-            const form = e.target;
-            const asn = getScopedAssignment(data, form.elements.id.value);
-            const err = $('#phys-error');
-            if (!asn?.endpoints?.physical || asn.paymentStatus !== 'Paid') {
-                err.textContent = 'Only paid tickets can be physically released.';
-                err.hidden = false;
-                return;
-            }
-
-            const start = parseInt(form.elements.startNumber.value, 10);
-            const end = parseInt(form.elements.endNumber.value, 10);
-            const releaseDate = (form.elements.releaseDate.value || todayStamp()).trim();
-            const notes = form.elements.notes.value.trim();
-
-            const submitBtn = form.querySelector('button[type="submit"]');
-            if (submitBtn) submitBtn.disabled = true;
-            err.hidden = true;
-
-            try {
-                const { ok, payload } = await ticketApi(asn.endpoints.physical, 'POST', {
-                    start_number: start,
-                    end_number: end,
-                    release_date: releaseDate,
-                    notes,
-                });
-
-                if (!ok) {
-                    err.textContent = firstTicketError(payload, 'Unable to record physical distribution.');
-                    err.hidden = false;
-                    return;
-                }
-
-                if (payload.tickets) serverTickets = payload.tickets;
-                closeDialog($('#physical-release-dialog'));
-                render();
-                Store.toast(payload.message || 'Physical distribution recorded.', 'success');
-            } catch {
-                err.textContent = 'Network error while recording physical distribution.';
-                err.hidden = false;
-            } finally {
-                if (submitBtn) submitBtn.disabled = false;
-            }
-        });
-
-        // ---- MODAL 8: Email Preview & Resend ----
-        const openEmailModal = (id) => {
-            const data = loadTicketsData();
-            const asn = getScopedAssignment(data, id);
-            if (!asn) return;
-            activeEmailId = id;
-
-            const isPaid = asn.paymentStatus === 'Paid';
-            const range = Store.formatTicketRange(asn.startNumber, asn.endNumber);
-            const link = paymentUrlFor(asn);
-
-            if (isPaid) {
-                $('#tkt-email-title').textContent = 'Payment Confirmation & Digital Tickets Email';
-                $('#tkt-email-meta').textContent = `To: ${asn.email} · Subject: Your Lions Club Ticket Payment is Confirmed!`;
-                $('#tkt-email-body').innerHTML = `
-                    <div style="background:#0d3b8e;color:#fff;padding:18px 20px;border-radius:10px 10px 0 0;">
-                        <strong style="font-size:16px;">Lions Club Event Registration System</strong>
-                        <div style="font-size:12.5px;opacity:0.85;">Ticket Payment Confirmation</div>
-                    </div>
-                    <div style="padding:18px 20px;border:1px solid var(--border);border-top:0;border-radius:0 0 10px 10px;background:#fff;font-size:13.5px;line-height:1.6;">
-                        <p>Dear <strong>${esc(asn.participantName)}</strong>,</p>
-                        <p>Your ticket payment has been verified and confirmed! Your digital tickets represent the same official ticket entries as your physical tickets.</p>
-                        <dl class="detail-list" style="margin:12px 0;">
-                            <div class="detail-row"><dt>Assignment Ref</dt><dd><strong>${esc(asn.id)}</strong></dd></div>
-                            <div class="detail-row"><dt>Ticket Range</dt><dd><strong>${esc(range)}</strong></dd></div>
-                            <div class="detail-row"><dt>Total Tickets</dt><dd>${fmt(asn.quantity)} tickets</dd></div>
-                            <div class="detail-row"><dt>Total Amount Paid</dt><dd><strong>${Store.formatCurrency(asn.totalAmount)}</strong></dd></div>
-                        </dl>
-                        <p>Access or download your digital tickets securely using your dedicated link (individual tickets are not embedded directly inside the email body):</p>
-                        <p><a href="${esc(paymentPathFor(asn))}" target="_blank" style="color:var(--blue-700);font-weight:700;">${esc(link)}</a></p>
-                        <p class="p-help">Please keep your digital tickets accessible until the event.</p>
-                    </div>
-                `;
-            } else {
-                $('#tkt-email-title').textContent = 'Ticket Assignment & Payment Link Email';
-                $('#tkt-email-meta').textContent = `To: ${asn.email} · Subject: Your Lions Club Ticket Assignment & Payment Link`;
-                $('#tkt-email-body').innerHTML = `
-                    <div style="background:#0d3b8e;color:#fff;padding:18px 20px;border-radius:10px 10px 0 0;">
-                        <strong style="font-size:16px;">Lions Club Event Registration System</strong>
-                        <div style="font-size:12.5px;opacity:0.85;">Ticket Assignment &amp; Payment Instructions</div>
-                    </div>
-                    <div style="padding:18px 20px;border:1px solid var(--border);border-top:0;border-radius:0 0 10px 10px;background:#fff;font-size:13.5px;line-height:1.6;">
-                        <p>Dear <strong>${esc(asn.participantName)}</strong>,</p>
-                        <p>Tickets have been assigned to you. Please complete your payment and upload your proof of payment using the unique link below (no account or login required):</p>
-                        <dl class="detail-list" style="margin:12px 0;">
-                            <div class="detail-row"><dt>Assignment Ref</dt><dd><strong>${esc(asn.id)}</strong></dd></div>
-                            <div class="detail-row"><dt>Assigned Ticket Range</dt><dd><strong>${esc(range)}</strong></dd></div>
-                            <div class="detail-row"><dt>Total Tickets</dt><dd>${fmt(asn.quantity)} tickets</dd></div>
-                            <div class="detail-row"><dt>Total Amount Due</dt><dd><strong>${Store.formatCurrency(asn.totalAmount)}</strong></dd></div>
-                        </dl>
-                        <p><a href="${esc(paymentPathFor(asn))}" target="_blank" style="display:inline-block;padding:10px 16px;background:#0d3b8e;color:#fff;border-radius:8px;text-decoration:none;font-weight:700;">Open Payment Page</a></p>
-                        <p class="p-help" style="word-break:break-all;">Direct link: ${esc(link)}</p>
-                    </div>
-                `;
-            }
-
-            openDialog($('#ticket-email-preview-dialog'));
-        };
-
-        $('#btn-tkt-resend-email')?.addEventListener('click', async () => {
-            const data = loadTicketsData();
-            const asn = getScopedAssignment(data, activeEmailId);
-            if (!asn?.endpoints?.resendEmail) return;
-            const btn = $('#btn-tkt-resend-email');
-            if (btn) btn.disabled = true;
-            try {
-                const { ok, payload } = await ticketApi(asn.endpoints.resendEmail, 'POST');
-                if (payload.tickets) serverTickets = payload.tickets;
-                closeDialog($('#ticket-email-preview-dialog'));
-                render();
-                Store.toast(payload.message || (ok ? 'Email resent.' : 'Failed to resend email.'), ok ? 'success' : 'danger');
-            } catch {
-                Store.toast('Network error while resending email.', 'danger');
-            } finally {
-                if (btn) btn.disabled = false;
-            }
-        });
-
-        // ---- MODAL 9: Cancel Assignment Confirmation ----
-        const openCancelModal = (id) => {
-            const data = loadTicketsData();
-            const asn = getScopedAssignment(data, id);
-            if (!asn) return;
-            activeCancelId = id;
-            $('#cancel-asn-msg').innerHTML = `Are you sure you want to cancel assignment <strong>${esc(asn.id)}</strong> for <strong>${esc(asn.participantName)}</strong>? Ticket numbers <strong>${esc(Store.formatTicketRange(asn.startNumber, asn.endNumber))}</strong> (${fmt(asn.quantity)} tickets) will be released back to available inventory.`;
-            openDialog($('#cancel-assignment-dialog'));
-        };
-
-        $('#btn-confirm-cancel-asn')?.addEventListener('click', async () => {
-            const data = loadTicketsData();
-            const asn = getScopedAssignment(data, activeCancelId);
-            if (!asn?.endpoints?.cancel || asn.paymentStatus === 'Paid') return;
-            const btn = $('#btn-confirm-cancel-asn');
-            if (btn) btn.disabled = true;
-            try {
-                const { ok, payload } = await ticketApi(asn.endpoints.cancel, 'POST');
-                if (!ok) {
-                    Store.toast(firstTicketError(payload, 'Unable to cancel assignment.'), 'danger');
-                    return;
-                }
-                if (payload.tickets) serverTickets = payload.tickets;
-                closeDialog($('#cancel-assignment-dialog'));
-                render();
-                Store.toast(payload.message || `Assignment ${asn.id} cancelled.`, 'warning');
-            } catch {
-                Store.toast('Network error while cancelling assignment.', 'danger');
-            } finally {
-                if (btn) btn.disabled = false;
-            }
-        });
-
+        updateFilterCount();
         render();
     };
 
 
 
     /* ======================================================================
-       PAGE: SETTINGS (Admin Only)
+       PAGE: SETTINGS CMS (Admin Only — Database-Backed)
        ====================================================================== */
     const initSettings = () => {
-        // Paginate static Role & Module Access Matrix table
+        const payload = window.__PORTAL_SETTINGS__ || null;
+        const csrfToken = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '';
+
+        const apiRequest = async (url, method, body = null, isFormData = false) => {
+            const headers = {
+                Accept: 'application/json',
+                'X-CSRF-TOKEN': csrfToken,
+                'X-Requested-With': 'XMLHttpRequest',
+            };
+            if (!isFormData) {
+                headers['Content-Type'] = 'application/json';
+            }
+            const response = await fetch(url, {
+                method,
+                headers,
+                body: body ? (isFormData ? body : JSON.stringify(body)) : null,
+            });
+            const data = await response.json().catch(() => ({}));
+            return { ok: response.ok, status: response.status, data };
+        };
+
+        const firstError = (data, fallback) => {
+            if (data?.errors) {
+                const first = Object.values(data.errors)[0];
+                if (Array.isArray(first) && first[0]) return first[0];
+            }
+            return data?.message || fallback;
+        };
+
+        // Tab switching
+        const tabs = $$('[data-settings-tab]');
+        const panels = $$('[data-settings-panel]');
+        const navWrap = $('[data-settings-nav-wrap]');
+        const navToggle = $('[data-settings-nav-toggle]');
+        const navCurrent = $('[data-settings-nav-current]');
+
+        const closeMobileNav = () => {
+            if (!navWrap || !navToggle) return;
+            navWrap.classList.remove('is-open');
+            navToggle.setAttribute('aria-expanded', 'false');
+        };
+
+        if (navToggle && navWrap) {
+            navToggle.addEventListener('click', () => {
+                const isOpen = navWrap.classList.toggle('is-open');
+                navToggle.setAttribute('aria-expanded', String(isOpen));
+            });
+        }
+
+        const activateTab = (key) => {
+            tabs.forEach((btn) => {
+                const active = btn.dataset.settingsTab === key;
+                btn.classList.toggle('is-active', active);
+                btn.setAttribute('aria-selected', String(active));
+                if (active && navCurrent) {
+                    navCurrent.textContent = btn.textContent.trim();
+                }
+            });
+            panels.forEach((panel) => {
+                panel.hidden = panel.dataset.settingsPanel !== key;
+            });
+            closeMobileNav();
+        };
+        tabs.forEach((btn) => btn.addEventListener('click', () => activateTab(btn.dataset.settingsTab)));
+
+        // Paginate Role & Module Access Matrix table
         const matrixTbody = $('#settings-matrix-tbody');
         if (matrixTbody) {
             const allRows = [...matrixTbody.querySelectorAll('tr')];
@@ -5056,12 +4279,626 @@
                 slice.forEach((tr) => matrixTbody.appendChild(tr));
             });
         }
+
+        if (!payload) return;
+
+        const state = {
+            users: Array.isArray(payload.users) ? payload.users : [],
+            pricing: payload.pricing || {},
+            legal: payload.legal || {},
+            eventDetails: payload.eventDetails || {},
+            bankAccounts: Array.isArray(payload.bankAccounts) ? payload.bankAccounts : [],
+            paymentQr: payload.paymentQr || {},
+            endpoints: payload.endpoints || {},
+        };
+
+        /* ---------- 1. Roles & User Management ---------- */
+        const usersPager = createPaginator('#settings-users-tbody', { pageSize: 8 });
+
+        const renderUsers = () => {
+            const tbody = $('#settings-users-tbody');
+            if (!tbody) return;
+            const q = ($('#settings-user-search')?.value || '').trim().toLowerCase();
+            const roleFilter = $('#settings-user-filter-role')?.value || '';
+            const statusFilter = $('#settings-user-filter-status')?.value || '';
+
+            const rows = state.users.filter((u) => {
+                if (q && !(u.name.toLowerCase().includes(q) || u.email.toLowerCase().includes(q))) return false;
+                if (roleFilter && u.role !== roleFilter) return false;
+                if (statusFilter && u.status !== statusFilter) return false;
+                return true;
+            });
+
+            usersPager.render(rows, (slice) => {
+                tbody.innerHTML = slice.length
+                    ? slice.map((u) => `
+                        <tr>
+                            <td>
+                                <span class="p-table__primary">${esc(u.name)}${u.isSelf ? ' <span class="p-badge p-badge--blue" style="margin-left:6px;">You</span>' : ''}</span>
+                                <span class="p-table__sub">${esc(u.email)}</span>
+                            </td>
+                            <td><span class="p-badge ${u.role === 'admin' ? 'p-badge--blue' : 'p-badge--yellow'}">${esc(u.role === 'council' ? 'Council Member' : u.roleLabel)}</span></td>
+                            <td><span class="p-badge ${u.status === 'active' ? 'p-badge--green' : 'p-badge--red'}">${esc(u.statusLabel)}</span></td>
+                            <td>${esc(u.createdAt || '—')}</td>
+                            <td>
+                                <div style="display:flex; gap:6px; flex-wrap:wrap;">
+                                    <button type="button" class="p-btn p-btn--ghost p-btn--sm" data-edit-user="${u.id}">Edit</button>
+                                    ${u.isSelf ? '' : `<button type="button" class="p-btn p-btn--ghost p-btn--sm" data-toggle-user="${u.id}">${u.status === 'active' ? 'Deactivate' : 'Activate'}</button>`}
+                                </div>
+                            </td>
+                        </tr>
+                    `).join('')
+                    : '<tr><td colspan="5" class="p-table__empty">No users match your filter criteria.</td></tr>';
+
+                $$('[data-edit-user]').forEach((btn) => btn.addEventListener('click', () => {
+                    const user = state.users.find((x) => String(x.id) === btn.dataset.editUser);
+                    if (!user) return;
+                    const form = $('#settings-user-form');
+                    form.reset();
+                    form.elements.id.value = String(user.id);
+                    form.elements.name.value = user.name;
+                    form.elements.email.value = user.email;
+                    form.elements.role.value = user.role;
+                    form.elements.status.value = user.status;
+                    form.elements.password.value = '';
+                    form.elements.password.required = false;
+                    $('#settings-user-dialog-title').textContent = `Edit ${user.name}`;
+                    $('#settings-user-dialog-sub').textContent = 'Update account details, role, or status. Leave password blank to keep current password.';
+                    $('#su-password-hint').textContent = '(leave blank to keep current)';
+                    openDialog($('#settings-user-dialog'));
+                }));
+
+                $$('[data-toggle-user]').forEach((btn) => btn.addEventListener('click', async () => {
+                    const user = state.users.find((x) => String(x.id) === btn.dataset.toggleUser);
+                    if (!user?.endpoints?.status) return;
+                    btn.disabled = true;
+                    try {
+                        const { ok, data } = await apiRequest(user.endpoints.status, 'PATCH');
+                        if (!ok || !data.user) {
+                            Store.toast(firstError(data, 'Unable to update user status.'), 'danger');
+                            return;
+                        }
+                        const idx = state.users.findIndex((x) => x.id === data.user.id);
+                        if (idx >= 0) state.users[idx] = data.user;
+                        renderUsers();
+                        Store.toast(data.message || 'User status updated.', 'success');
+                    } catch {
+                        Store.toast('Network error while updating user status.', 'danger');
+                    } finally {
+                        btn.disabled = false;
+                    }
+                }));
+            });
+        };
+
+        $('#btn-add-user')?.addEventListener('click', () => {
+            const form = $('#settings-user-form');
+            form.reset();
+            form.elements.id.value = '';
+            form.elements.role.value = 'council';
+            form.elements.status.value = 'active';
+            form.elements.password.required = true;
+            $('#settings-user-dialog-title').textContent = 'Add Portal User';
+            $('#settings-user-dialog-sub').textContent = 'Create a new Admin or Council Member portal account.';
+            $('#su-password-hint').textContent = '(min. 8 characters)';
+            openDialog($('#settings-user-dialog'));
+        });
+
+        $('#settings-user-form')?.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const form = e.target;
+            const id = form.elements.id.value;
+            const existing = id ? state.users.find((x) => String(x.id) === id) : null;
+            const url = existing?.endpoints?.update || state.endpoints.storeUser;
+            const method = existing ? 'PUT' : 'POST';
+            const submitBtn = form.querySelector('button[type="submit"]');
+            if (submitBtn) submitBtn.disabled = true;
+
+            try {
+                const body = {
+                    name: form.elements.name.value.trim(),
+                    email: form.elements.email.value.trim(),
+                    role: form.elements.role.value,
+                    status: form.elements.status.value,
+                };
+                if (form.elements.password.value) {
+                    body.password = form.elements.password.value;
+                }
+                const { ok, data } = await apiRequest(url, method, body);
+                if (!ok || !data.user) {
+                    Store.toast(firstError(data, 'Unable to save user.'), 'danger');
+                    return;
+                }
+                const idx = state.users.findIndex((x) => x.id === data.user.id);
+                if (idx >= 0) {
+                    state.users[idx] = data.user;
+                } else {
+                    state.users.push(data.user);
+                }
+                closeDialog($('#settings-user-dialog'));
+                renderUsers();
+                Store.toast(data.message || 'User saved.', 'success');
+            } catch {
+                Store.toast('Network error while saving user.', 'danger');
+            } finally {
+                if (submitBtn) submitBtn.disabled = false;
+            }
+        });
+
+        ['#settings-user-search', '#settings-user-filter-role', '#settings-user-filter-status'].forEach((sel) => {
+            $(sel)?.addEventListener('input', () => { usersPager.reset(); renderUsers(); });
+            $(sel)?.addEventListener('change', () => { usersPager.reset(); renderUsers(); });
+        });
+        renderUsers();
+
+        /* ---------- 2. Pricing Management ---------- */
+        const pricingForm = $('#settings-pricing-form');
+        if (pricingForm) {
+            pricingForm.elements.registration_fee.value = state.pricing.registrationFee ?? 1500;
+            pricingForm.elements.registration_fee_note.value = state.pricing.registrationFeeNote ?? '';
+            pricingForm.elements.raffle_ticket_price.value = state.pricing.raffleTicketPrice ?? 100;
+
+            pricingForm.addEventListener('submit', async (e) => {
+                e.preventDefault();
+                const submitBtn = pricingForm.querySelector('button[type="submit"]');
+                if (submitBtn) submitBtn.disabled = true;
+                try {
+                    const { ok, data } = await apiRequest(state.endpoints.updatePricing, 'PUT', {
+                        registration_fee: Number(pricingForm.elements.registration_fee.value),
+                        registration_fee_note: pricingForm.elements.registration_fee_note.value.trim(),
+                        raffle_ticket_price: Number(pricingForm.elements.raffle_ticket_price.value),
+                    });
+                    if (!ok) {
+                        Store.toast(firstError(data, 'Unable to update pricing.'), 'danger');
+                        return;
+                    }
+                    state.pricing = data.pricing || state.pricing;
+                    Store.toast(data.message || 'Pricing updated.', 'success');
+                } catch {
+                    Store.toast('Network error while updating pricing.', 'danger');
+                } finally {
+                    if (submitBtn) submitBtn.disabled = false;
+                }
+            });
+        }
+
+        /* ---------- 3. Event Details Management ---------- */
+        const eventForm = $('#settings-event-form');
+        if (eventForm) {
+            eventForm.elements.event_name.value = state.eventDetails.name || '';
+            eventForm.elements.event_headline_before.value = state.eventDetails.headlineBefore || '';
+            eventForm.elements.event_headline_highlight.value = state.eventDetails.headlineHighlight || '';
+            eventForm.elements.event_headline_after.value = state.eventDetails.headlineAfter || '';
+            eventForm.elements.event_intro.value = state.eventDetails.intro || '';
+            eventForm.elements.event_date.value = state.eventDetails.date || '';
+            eventForm.elements.event_time.value = state.eventDetails.time || '';
+            eventForm.elements.event_venue.value = state.eventDetails.venue || '';
+            eventForm.elements.contact_email.value = state.eventDetails.contactEmail || '';
+            eventForm.elements.contact_phone.value = state.eventDetails.contactPhone || '';
+            eventForm.elements.contact_address.value = state.eventDetails.contactAddress || '';
+
+            const syncHeroPreview = () => {
+                const beforeEl = $('#preview-headline-before');
+                const highlightEl = $('#preview-headline-highlight');
+                const afterEl = $('#preview-headline-after');
+                const introEl = $('#preview-event-intro');
+                const dateEl = $('#preview-event-date');
+                const venueEl = $('#preview-event-venue');
+                const timeEl = $('#preview-event-time');
+
+                const afterText = eventForm.elements.event_headline_after.value.trim();
+                if (beforeEl) beforeEl.textContent = eventForm.elements.event_headline_before.value.trim() || '—';
+                if (highlightEl) highlightEl.textContent = eventForm.elements.event_headline_highlight.value.trim() || '—';
+                if (afterEl) {
+                    afterEl.textContent = afterText;
+                    afterEl.hidden = !afterText;
+                }
+                if (introEl) introEl.textContent = eventForm.elements.event_intro.value.trim() || '';
+                if (dateEl) dateEl.textContent = eventForm.elements.event_date.value.trim() || 'To be announced';
+                if (venueEl) venueEl.textContent = eventForm.elements.event_venue.value.trim() || 'To be announced';
+                if (timeEl) timeEl.textContent = eventForm.elements.event_time.value.trim() || 'To be announced';
+            };
+            syncHeroPreview();
+            [
+                'event_headline_before',
+                'event_headline_highlight',
+                'event_headline_after',
+                'event_intro',
+                'event_date',
+                'event_venue',
+                'event_time',
+            ].forEach((fieldName) => {
+                eventForm.elements[fieldName]?.addEventListener('input', syncHeroPreview);
+            });
+
+            eventForm.addEventListener('submit', async (e) => {
+                e.preventDefault();
+                const submitBtn = eventForm.querySelector('button[type="submit"]');
+                if (submitBtn) submitBtn.disabled = true;
+                try {
+                    const { ok, data } = await apiRequest(state.endpoints.updateEventDetails, 'PUT', {
+                        event_name: eventForm.elements.event_name.value.trim(),
+                        event_headline_before: eventForm.elements.event_headline_before.value.trim(),
+                        event_headline_highlight: eventForm.elements.event_headline_highlight.value.trim(),
+                        event_headline_after: eventForm.elements.event_headline_after.value.trim(),
+                        event_intro: eventForm.elements.event_intro.value.trim(),
+                        event_date: eventForm.elements.event_date.value.trim(),
+                        event_time: eventForm.elements.event_time.value.trim(),
+                        event_venue: eventForm.elements.event_venue.value.trim(),
+                        contact_email: eventForm.elements.contact_email.value.trim(),
+                        contact_phone: eventForm.elements.contact_phone.value.trim(),
+                        contact_address: eventForm.elements.contact_address.value.trim(),
+                    });
+                    if (!ok) {
+                        Store.toast(firstError(data, 'Unable to update event details.'), 'danger');
+                        return;
+                    }
+                    state.eventDetails = data.eventDetails || state.eventDetails;
+                    Store.toast(data.message || 'Event details updated.', 'success');
+                } catch {
+                    Store.toast('Network error while updating event details.', 'danger');
+                } finally {
+                    if (submitBtn) submitBtn.disabled = false;
+                }
+            });
+        }
+
+        /* ---------- 4. Banking & Payment Management ---------- */
+        const qrPreview = $('#settings-qr-preview');
+        const qrStatus = $('#settings-qr-status');
+        const syncQrPreview = () => {
+            if (qrPreview && state.paymentQr.url) {
+                qrPreview.src = state.paymentQr.url;
+            }
+            if (qrStatus) {
+                qrStatus.textContent = state.paymentQr.hasCustom ? 'Custom QR code active' : 'Using default placeholder QR';
+            }
+        };
+        syncQrPreview();
+
+        $('#settings-qr-form')?.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const fileInput = $('#set-qr-file');
+            const file = fileInput?.files?.[0];
+            if (!file) {
+                Store.toast('Please choose a QR code image to upload.', 'danger');
+                return;
+            }
+            const submitBtn = e.target.querySelector('button[type="submit"]');
+            if (submitBtn) submitBtn.disabled = true;
+            try {
+                const fd = new FormData();
+                fd.append('qr_image', file);
+                const { ok, data } = await apiRequest(state.endpoints.uploadPaymentQr, 'POST', fd, true);
+                if (!ok || !data.paymentQr) {
+                    Store.toast(firstError(data, 'Unable to upload payment QR code.'), 'danger');
+                    return;
+                }
+                state.paymentQr = data.paymentQr;
+                fileInput.value = '';
+                syncQrPreview();
+                Store.toast(data.message || 'Payment QR code updated.', 'success');
+            } catch {
+                Store.toast('Network error while uploading payment QR code.', 'danger');
+            } finally {
+                if (submitBtn) submitBtn.disabled = false;
+            }
+        });
+
+        let pendingDeleteBankId = null;
+        const renderBankAccounts = () => {
+            const tbody = $('#settings-banks-tbody');
+            if (!tbody) return;
+            tbody.innerHTML = state.bankAccounts.length
+                ? state.bankAccounts.map((b) => `
+                    <tr>
+                        <td><span class="p-table__primary">${esc(b.bankName)}</span></td>
+                        <td>${esc(b.accountName)}</td>
+                        <td><span class="p-table__id">${esc(b.accountNumber)}</span></td>
+                        <td><span class="p-badge ${b.isActive ? 'p-badge--green' : 'p-badge--red'}">${b.isActive ? 'Active' : 'Inactive'}</span></td>
+                        <td>
+                            <div style="display:flex; gap:6px;">
+                                <button type="button" class="p-btn p-btn--ghost p-btn--sm" data-edit-bank="${b.id}">Edit</button>
+                                <button type="button" class="p-btn p-btn--ghost p-btn--sm" style="color:var(--red);" data-delete-bank="${b.id}">Remove</button>
+                            </div>
+                        </td>
+                    </tr>
+                `).join('')
+                : '<tr><td colspan="5" class="p-table__empty">No custom bank accounts added yet. Add a bank account to replace the default placeholder details.</td></tr>';
+
+            $$('[data-edit-bank]').forEach((btn) => btn.addEventListener('click', () => {
+                const acct = state.bankAccounts.find((x) => String(x.id) === btn.dataset.editBank);
+                if (!acct) return;
+                const form = $('#settings-bank-form');
+                form.reset();
+                form.elements.id.value = String(acct.id);
+                form.elements.bank_name.value = acct.bankName;
+                form.elements.account_name.value = acct.accountName;
+                form.elements.account_number.value = acct.accountNumber;
+                form.elements.is_active.checked = Boolean(acct.isActive);
+                $('#settings-bank-dialog-title').textContent = 'Edit Bank Account';
+                openDialog($('#settings-bank-dialog'));
+            }));
+
+            $$('[data-delete-bank]').forEach((btn) => btn.addEventListener('click', () => {
+                const acct = state.bankAccounts.find((x) => String(x.id) === btn.dataset.deleteBank);
+                if (!acct) return;
+                pendingDeleteBankId = acct.id;
+                $('#settings-bank-del-msg').textContent = `Remove "${acct.bankName}" (${acct.accountNumber}) from payment instructions?`;
+                openDialog($('#settings-bank-delete-dialog'));
+            }));
+        };
+        renderBankAccounts();
+
+        $('#btn-add-bank-account')?.addEventListener('click', () => {
+            const form = $('#settings-bank-form');
+            form.reset();
+            form.elements.id.value = '';
+            form.elements.is_active.checked = true;
+            $('#settings-bank-dialog-title').textContent = 'Add Bank Account';
+            openDialog($('#settings-bank-dialog'));
+        });
+
+        $('#settings-bank-form')?.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const form = e.target;
+            const id = form.elements.id.value;
+            const existing = id ? state.bankAccounts.find((x) => String(x.id) === id) : null;
+            const url = existing?.endpoints?.update || state.endpoints.storeBankAccount;
+            const method = existing ? 'PUT' : 'POST';
+            const submitBtn = form.querySelector('button[type="submit"]');
+            if (submitBtn) submitBtn.disabled = true;
+
+            try {
+                const { ok, data } = await apiRequest(url, method, {
+                    bank_name: form.elements.bank_name.value.trim(),
+                    account_name: form.elements.account_name.value.trim(),
+                    account_number: form.elements.account_number.value.trim(),
+                    is_active: form.elements.is_active.checked,
+                });
+                if (!ok || !data.bankAccount) {
+                    Store.toast(firstError(data, 'Unable to save bank account.'), 'danger');
+                    return;
+                }
+                const idx = state.bankAccounts.findIndex((x) => x.id === data.bankAccount.id);
+                if (idx >= 0) {
+                    state.bankAccounts[idx] = data.bankAccount;
+                } else {
+                    state.bankAccounts.push(data.bankAccount);
+                }
+                closeDialog($('#settings-bank-dialog'));
+                renderBankAccounts();
+                Store.toast(data.message || 'Bank account saved.', 'success');
+            } catch {
+                Store.toast('Network error while saving bank account.', 'danger');
+            } finally {
+                if (submitBtn) submitBtn.disabled = false;
+            }
+        });
+
+        $('#btn-confirm-delete-bank')?.addEventListener('click', async () => {
+            if (!pendingDeleteBankId) return;
+            const acct = state.bankAccounts.find((x) => x.id === pendingDeleteBankId);
+            if (!acct?.endpoints?.destroy) return;
+            const btn = $('#btn-confirm-delete-bank');
+            if (btn) btn.disabled = true;
+            try {
+                const { ok, data } = await apiRequest(acct.endpoints.destroy, 'DELETE');
+                if (!ok) {
+                    Store.toast(firstError(data, 'Unable to remove bank account.'), 'danger');
+                    return;
+                }
+                state.bankAccounts = state.bankAccounts.filter((x) => x.id !== acct.id);
+                pendingDeleteBankId = null;
+                closeDialog($('#settings-bank-delete-dialog'));
+                renderBankAccounts();
+                Store.toast(data.message || 'Bank account removed.', 'success');
+            } catch {
+                Store.toast('Network error while removing bank account.', 'danger');
+            } finally {
+                if (btn) btn.disabled = false;
+            }
+        });
+
+        /* ---------- 5. Privacy Policy & Terms and Conditions ---------- */
+        const legalForm = $('#settings-legal-form');
+        if (legalForm) {
+            legalForm.elements.registration_terms.value = state.legal.registrationTerms || '';
+            legalForm.elements.privacy_policy.value = state.legal.privacyPolicy || '';
+
+            legalForm.addEventListener('submit', async (e) => {
+                e.preventDefault();
+                const submitBtn = legalForm.querySelector('button[type="submit"]');
+                if (submitBtn) submitBtn.disabled = true;
+                try {
+                    const { ok, data } = await apiRequest(state.endpoints.updateLegal, 'PUT', {
+                        registration_terms: legalForm.elements.registration_terms.value.trim(),
+                        privacy_policy: legalForm.elements.privacy_policy.value.trim(),
+                    });
+                    if (!ok) {
+                        Store.toast(firstError(data, 'Unable to publish legal policies.'), 'danger');
+                        return;
+                    }
+                    state.legal = data.legal || state.legal;
+                    Store.toast(data.message || 'Legal policies published.', 'success');
+                } catch {
+                    Store.toast('Network error while saving legal policies.', 'danger');
+                } finally {
+                    if (submitBtn) submitBtn.disabled = false;
+                }
+            });
+        }
+    };
+
+    /* ======================================================================
+       RESPONSIVE TABLES (Compact Expandable Mobile List Rows)
+       ====================================================================== */
+    const initResponsiveTables = () => {
+        const ACTION_RE = /action|submit payment proof|proof\s*&\s*action/i;
+        const STATUS_RE = /\bstatus\b|\battendance\b/i;
+        const WIDE_RE = /email|note|description|target|address|proof/i;
+        const ID_RE = /\bid\b|reference|range/i;
+        const CHEVRON_SVG = '<svg class="p-table__mchevron" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>';
+
+        const cleanText = (el) => (el ? el.textContent.replace(/\s+/g, ' ').trim() : '');
+
+        const annotateTable = (table) => {
+            const theadRow = table.querySelector('thead tr');
+            const tbody = table.querySelector('tbody');
+            if (!theadRow || !tbody) return;
+
+            const allThs = [...theadRow.querySelectorAll('th')];
+            const visibleThs = allThs.filter((th) => !th.hidden && getComputedStyle(th).display !== 'none');
+
+            [...tbody.children].forEach((tr) => {
+                if (tr.tagName !== 'TR') return;
+                if (tr.querySelector(':scope > td.p-table__mhead')) return;
+
+                const cells = [...tr.children].filter((el) => el.tagName === 'TD');
+                if (!cells.length) return;
+
+                if (cells.length === 1 && (cells[0].hasAttribute('colspan') || cells[0].classList.contains('p-table__empty'))) {
+                    tr.classList.add('p-table__row--empty');
+                    return;
+                }
+
+                const useVisibleHeaders = cells.length === visibleThs.length && visibleThs.length !== allThs.length;
+                const headers = (useVisibleHeaders ? visibleThs : allThs).map((th) => th.textContent.trim());
+
+                let primaryCell = null;
+                let statusCell = null;
+                let idCell = null;
+                const secondaryTexts = [];
+
+                cells.forEach((td, idx) => {
+                    const label = headers[idx] || '';
+                    if (label) {
+                        td.dataset.label = label;
+                    }
+
+                    const isAction = Boolean(td.querySelector('.p-table__actions')) || ACTION_RE.test(label);
+                    const isStatus = !isAction && STATUS_RE.test(label) && Boolean(td.querySelector('.p-badge'));
+
+                    if (isAction) {
+                        td.classList.add('p-table__cell--actions');
+                        return;
+                    }
+
+                    if (!primaryCell && td.querySelector('.p-table__primary')) {
+                        primaryCell = td;
+                        td.classList.add('p-table__cell--primary');
+                        if (!td.querySelector('.p-table__sub')) {
+                            td.classList.add('p-table__cell--redundant');
+                        } else {
+                            td.classList.add('p-table__cell--wide');
+                        }
+                        return;
+                    }
+
+                    if (isStatus && !statusCell) {
+                        statusCell = td;
+                        td.classList.add('p-table__cell--status');
+                        return;
+                    }
+
+                    if (WIDE_RE.test(label) || td.querySelector('.p-table__sub')) {
+                        td.classList.add('p-table__cell--wide');
+                    }
+
+                    const text = cleanText(td);
+                    if (!idCell && (td.querySelector('.p-table__id') || ID_RE.test(label)) && text) {
+                        idCell = td;
+                    } else if (text && text !== '—' && text !== '-' && secondaryTexts.length < 2 && !WIDE_RE.test(label)) {
+                        const isPlainNumber = td.classList.contains('p-table__num') || /^\d+(?:,\d+)*%?$/.test(text);
+                        secondaryTexts.push(isPlainNumber && label ? `${label}: ${text}` : text);
+                    }
+                });
+
+                if (!primaryCell) {
+                    primaryCell = cells.find(
+                        (td) => !td.classList.contains('p-table__cell--actions') && !td.classList.contains('p-table__cell--status')
+                    ) || statusCell;
+                    if (primaryCell) {
+                        primaryCell.classList.add('p-table__cell--primary', 'p-table__cell--redundant');
+                        if (idCell === primaryCell) idCell = null;
+                    }
+                }
+
+                // Determine primary title text
+                const primaryTitleEl = primaryCell?.querySelector('.p-table__primary');
+                const titleText = cleanText(primaryTitleEl || primaryCell) || 'Details';
+
+                // Determine right-side pill (prefer Status badge; fallback to ID chip)
+                let rightPillHtml = '';
+                if (statusCell) {
+                    const badge = statusCell.querySelector('.p-badge');
+                    if (badge) {
+                        rightPillHtml = badge.outerHTML;
+                    }
+                } else if (idCell) {
+                    const idText = cleanText(idCell);
+                    if (idText) {
+                        rightPillHtml = `<span class="p-table__mid-chip">${esc(idText)}</span>`;
+                    }
+                }
+
+                // Build concise subtitle line (up to 2 key items)
+                const subParts = [];
+                if (statusCell && idCell) {
+                    const idText = cleanText(idCell);
+                    if (idText) subParts.push(idText);
+                }
+                const primarySub = cleanText(primaryCell?.querySelector('.p-table__sub'));
+                if (primarySub && subParts.length < 2) {
+                    subParts.push(primarySub);
+                }
+                for (const item of secondaryTexts) {
+                    if (subParts.length >= 2) break;
+                    if (item !== titleText && !subParts.includes(item)) {
+                        subParts.push(item);
+                    }
+                }
+
+                const mhead = document.createElement('td');
+                mhead.className = 'p-table__mhead';
+                mhead.innerHTML = `
+                    <button type="button" class="p-table__mtoggle" aria-expanded="false">
+                        <span class="p-table__mhead-main">
+                            <span class="p-table__mhead-title">${esc(titleText)}</span>
+                            ${subParts.length ? `<span class="p-table__mhead-sub">${esc(subParts.join(' · '))}</span>` : ''}
+                        </span>
+                        <span class="p-table__mhead-right">
+                            ${rightPillHtml}
+                            ${CHEVRON_SVG}
+                        </span>
+                    </button>
+                `;
+
+                const toggleBtn = mhead.querySelector('.p-table__mtoggle');
+                toggleBtn.addEventListener('click', () => {
+                    const next = !tr.classList.contains('is-expanded');
+                    tr.classList.toggle('is-expanded', next);
+                    toggleBtn.setAttribute('aria-expanded', String(next));
+                });
+
+                tr.prepend(mhead);
+            });
+        };
+
+        document.querySelectorAll('table.p-table').forEach((table) => {
+            annotateTable(table);
+            const tbody = table.querySelector('tbody');
+            if (!tbody) return;
+            const observer = new MutationObserver(() => annotateTable(table));
+            observer.observe(tbody, { childList: true });
+        });
     };
 
     /* ======================================================================
        BOOTSTRAP
        ====================================================================== */
     bindDialogs();
+    initResponsiveTables();
     const page = document.body.dataset.page;
 
     if (page === 'login') {
@@ -5080,6 +4917,8 @@
     const controllers = {
         dashboard: () => initDashboard(session),
         scanner: () => initScanner(session),
+        'scanner-main-venue': () => initScanner(session),
+        'scanner-activity': () => initScanner(session),
         participants: () => initParticipants(chrome),
         'participants-approved': () => initParticipants(chrome),
         'participants-verification': () => initParticipants(chrome),

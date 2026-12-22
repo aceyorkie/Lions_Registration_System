@@ -1,4 +1,4 @@
-<x-portal.layout title="QR Code Scanner" subtitle="Activity-based participant verification and venue attendance check-in" page="scanner" :admin-only="true">
+<x-portal.layout :title="$pageTitle ?? 'QR Code Scanner'" :subtitle="$pageSubtitle ?? 'Activity-based participant verification and venue attendance check-in'" :page="$activeNav ?? 'scanner'" :admin-only="true">
     @push('scripts')
         <script>
             window.__PORTAL_SCANNER__ = @json($scannerPayload);
@@ -11,17 +11,25 @@
              VIEW A: ACTIVITY CHECK-IN OVERVIEW & SELECTION (Default View)
              ================================================================ --}}
         <div id="scanner-overview-view" class="p-stack">
-            {{-- Activity & Venue Selection Bar --}}
-            <section class="p-card chk-selector-card" aria-label="Activity and Venue Selection">
+            {{-- Attendance Mode & Venue Selection Bar --}}
+            <section class="p-card chk-selector-card" aria-label="Attendance Mode and Venue Selection">
                 <div class="p-card__head" style="margin-bottom:14px;">
-                    <h2 class="p-card__title">Select Activity &amp; Venue for Check-in</h2>
+                    <h2 class="p-card__title" id="chk-selector-heading">{{ ($mode ?? 'activity') === 'main_venue' ? 'Main Venue General Check-in' : 'Select Activity & Venue for Check-in' }}</h2>
                     <span id="chk-selected-status"></span>
                 </div>
 
                 <div class="chk-selector-grid">
-                    <div class="p-field" style="gap:5px;">
+                    <div class="p-field" style="gap:5px;" id="chk-activity-field">
                         <label for="chk-activity-select" class="p-label">Activity</label>
                         <select id="chk-activity-select" class="p-select" aria-label="Select activity for check-in"></select>
+                    </div>
+
+                    <div class="p-field" style="gap:5px;" id="chk-main-venue-field" hidden>
+                        <label for="chk-main-venue-mode" class="p-label">Attendance Mode</label>
+                        <div class="chk-venue-readonly">
+                            <x-icon name="check-circle" :size="16" />
+                            <input id="chk-main-venue-mode" type="text" readonly value="General Event Check-in (No Activity Required)" aria-label="Main Venue attendance mode">
+                        </div>
                     </div>
 
                     <div class="p-field" style="gap:5px;">
@@ -68,6 +76,14 @@
                     <div id="chk-hist-adv-filters" class="tkt-adv-filters" hidden>
                         <div class="tkt-adv-filters__grid">
                             <div class="tkt-adv-filters__field">
+                                <label for="chk-hist-type">Attendance Type</label>
+                                <select id="chk-hist-type" class="p-select p-select--compact" aria-label="Filter attendance by type">
+                                    <option value="">All Types</option>
+                                    <option value="main_venue">Main Venue</option>
+                                    <option value="activity">Activity</option>
+                                </select>
+                            </div>
+                            <div class="tkt-adv-filters__field">
                                 <label for="chk-hist-activity">Activity</label>
                                 <select id="chk-hist-activity" class="p-select p-select--compact" aria-label="Filter attendance by activity">
                                     <option value="">All Activities</option>
@@ -97,7 +113,7 @@
                                 <th>Check-in ID</th>
                                 <th>Participant Name</th>
                                 <th>Registration ID</th>
-                                <th>Activity</th>
+                                <th>Type / Activity</th>
                                 <th>Venue</th>
                                 <th>Check-in Date</th>
                                 <th>Check-in Time</th>

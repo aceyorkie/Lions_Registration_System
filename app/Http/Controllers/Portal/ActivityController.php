@@ -146,6 +146,7 @@ class ActivityController extends Controller
         $totalRegistered = $activityRecord->participants()->count();
 
         $attendances = $activityRecord->attendances()
+            ->where('attendance_type', Attendance::TYPE_ACTIVITY)
             ->with(['participant.club', 'scanner'])
             ->latest('scanned_at')
             ->latest('id')

@@ -9,7 +9,6 @@ use App\Models\Attendance;
 use App\Models\Club;
 use App\Models\Participant;
 use App\Models\TicketAllocation;
-use App\Models\TicketAssignment;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\View\View;
@@ -40,7 +39,7 @@ class ReportController extends Controller
             ->get();
 
         $participantsQuery = Participant::query()
-            ->with(['activity', 'club', 'attendances'])
+            ->with(['activities', 'activity', 'club', 'attendances'])
             ->latest('id');
 
         if ($dateFrom !== null) {
@@ -50,7 +49,7 @@ class ReportController extends Controller
             $participantsQuery->whereDate('created_at', '<=', $dateTo);
         }
         if ($activityFilter !== null && ctype_digit($activityFilter)) {
-            $participantsQuery->where('activity_id', (int) $activityFilter);
+            $participantsQuery->whereHas('activities', fn ($q) => $q->where('activities.id', (int) $activityFilter));
         }
         if ($clubFilter !== null && ctype_digit($clubFilter)) {
             $participantsQuery->where('club_id', (int) $clubFilter);
@@ -58,25 +57,18 @@ class ReportController extends Controller
 
         $participants = $participantsQuery->get();
 
-        $allocations = TicketAllocation::query()
-            ->orderBy('start_number')
-            ->get();
-
-        $assignmentsQuery = TicketAssignment::query()
-            ->with('physicalDistributions')
-            ->latest('id');
+        $allocationsQuery = TicketAllocation::query()
+            ->with('councilMember')
+            ->orderBy('start_number');
 
         if ($dateFrom !== null) {
-            $assignmentsQuery->whereDate('created_at', '>=', $dateFrom);
+            $allocationsQuery->whereDate('created_at', '>=', $dateFrom);
         }
         if ($dateTo !== null) {
-            $assignmentsQuery->whereDate('created_at', '<=', $dateTo);
+            $allocationsQuery->whereDate('created_at', '<=', $dateTo);
         }
 
-        $assignments = $assignmentsQuery->get();
-        $activeAssignments = $assignments->filter(
-            fn (TicketAssignment $assignment): bool => $assignment->assignment_status !== 'Cancelled'
-        );
+        $allocations = $allocationsQuery->get();
 
         $approvedParticipants = $participants->filter(
             fn (Participant $participant): bool => $participant->payment_status === PaymentStatus::Approved
@@ -92,13 +84,25 @@ class ReportController extends Controller
             fn (Participant $participant): float => (float) $participant->payment_amount
         );
 
-        $paidTicketsQty = (int) $activeAssignments
-            ->filter(fn (TicketAssignment $assignment): bool => $assignment->payment_status === 'Paid')
+        $paidTicketsQty = (int) $allocations
+            ->filter(fn (TicketAllocation $allocation): bool => $allocation->payment_status === 'Paid')
             ->sum('quantity');
 
         $attendanceCount = $participants->filter(
             fn (Participant $participant): bool => $participant->attendances->isNotEmpty()
         )->count();
+
+        $mainVenueCheckedInCount = $participants->filter(
+            fn (Participant $participant): bool => $participant->attendances->contains(
+                fn (Attendance $att): bool => $att->isMainVenue()
+            )
+        )->count();
+
+        $activityCheckedInCount = $participants->sum(
+            fn (Participant $participant): int => $participant->attendances->filter(
+                fn (Attendance $att): bool => ! $att->isMainVenue()
+            )->count()
+        );
 
         $payload = [
             'activities' => $activities->map(fn (Activity $activity): array => [
@@ -120,18 +124,25 @@ class ReportController extends Controller
                 /** @var Attendance|null $latestAttendance */
                 $latestAttendance = $participant->attendances->sortByDesc('scanned_at')->first();
                 $isPresent = $latestAttendance !== null;
+                $mainVenueAtt = $participant->attendances->first(fn (Attendance $att): bool => $att->isMainVenue());
+                $activityAttCount = $participant->attendances->filter(fn (Attendance $att): bool => ! $att->isMainVenue())->count();
+
+                $activityIds = $participant->activityIds();
 
                 return [
                     'recordId' => $participant->id,
                     'id' => $participant->reference,
                     'fullName' => $participant->full_name,
                     'email' => $participant->email,
-                    'activityId' => $participant->activity_id !== null ? (string) $participant->activity_id : '',
-                    'activityName' => $participant->activity?->name ?? 'Unavailable Activity',
+                    'activityId' => $activityIds[0] ?? '',
+                    'activityIds' => $activityIds,
+                    'activityName' => $participant->formattedActivities(),
                     'clubId' => $participant->club_id !== null ? (string) $participant->club_id : '',
                     'clubName' => $participant->club?->name ?? 'Unavailable Club',
                     'paymentStatus' => $participant->payment_status->value,
                     'attendanceStatus' => $isPresent ? 'Present' : 'Not Yet Attended',
+                    'mainVenueCheckedIn' => $mainVenueAtt !== null,
+                    'activityCheckinsCount' => $activityAttCount,
                     'checkedInAt' => $latestAttendance?->scanned_at?->format('Y-m-d H:i') ?? '',
                     'registeredAt' => $participant->created_at?->format('Y-m-d') ?? now()->format('Y-m-d'),
                     'payment' => [
@@ -142,9 +153,9 @@ class ReportController extends Controller
             })->values()->all(),
             'tickets' => [
                 'totalPool' => self::TOTAL_TICKET_POOL,
-                'pricePerTicket' => self::DEFAULT_TICKET_PRICE,
-                'councilRanges' => $allocations->map(fn (TicketAllocation $allocation): array => $allocation->toPortalArray())->values()->all(),
-                'individualAssignments' => $assignments->map(fn (TicketAssignment $assignment): array => $assignment->toPortalArray(includeAdminEndpoints: false))->values()->all(),
+                'pricePerTicket' => (float) config('event.tickets.default_price', self::DEFAULT_TICKET_PRICE),
+                'councilRanges' => $allocations->map(fn (TicketAllocation $allocation): array => $allocation->toPortalArray(includePortalEndpoints: false))->values()->all(),
+                'individualAssignments' => [],
             ],
             'summary' => [
                 'totalParticipants' => $participants->count(),
@@ -155,6 +166,8 @@ class ReportController extends Controller
                 'ticketsDistributed' => $paidTicketsQty,
                 'totalTicketPool' => self::TOTAL_TICKET_POOL,
                 'checkedInCount' => $attendanceCount,
+                'mainVenueCheckedInCount' => $mainVenueCheckedInCount,
+                'activityCheckedInCount' => $activityCheckedInCount,
             ],
             'refreshUrl' => route('portal.reports'),
         ];

@@ -9,6 +9,7 @@ use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Str;
 
@@ -16,7 +17,12 @@ use Illuminate\Support\Str;
     'reference',
     'full_name',
     'email',
+    'mobile_number',
     'address',
+    'region',
+    'province',
+    'city',
+    'barangay',
     'activity_id',
     'club_id',
     'payment_amount',
@@ -57,12 +63,98 @@ class Participant extends Model
         ];
     }
 
+    protected static function booted(): void
+    {
+        static::saved(function (Participant $participant): void {
+            if ($participant->activity_id !== null) {
+                $participant->activities()->syncWithoutDetaching([$participant->activity_id]);
+            }
+        });
+    }
+
     /**
      * @return BelongsTo<Activity, $this>
      */
     public function activity(): BelongsTo
     {
         return $this->belongsTo(Activity::class, 'activity_id');
+    }
+
+    /**
+     * @return BelongsToMany<Activity, $this>
+     */
+    public function activities(): BelongsToMany
+    {
+        return $this->belongsToMany(Activity::class, 'activity_participant')->withTimestamps();
+    }
+
+    /**
+     * Determine whether this participant is registered for the given activity ID.
+     */
+    public function isRegisteredForActivity(int $activityId): bool
+    {
+        if ($this->relationLoaded('activities')) {
+            if ($this->activities->contains('id', $activityId)) {
+                return true;
+            }
+        } elseif ($this->activities()->where('activities.id', $activityId)->exists()) {
+            return true;
+        }
+
+        return $this->activity_id === $activityId;
+    }
+
+    /**
+     * Return all selected activity names in display order.
+     *
+     * @return list<string>
+     */
+    public function activityNames(): array
+    {
+        if ($this->relationLoaded('activities') && $this->activities->isNotEmpty()) {
+            return $this->activities->pluck('name')->values()->all();
+        }
+
+        if (! $this->relationLoaded('activities')) {
+            $names = $this->activities()->pluck('activities.name')->values()->all();
+            if ($names !== []) {
+                return $names;
+            }
+        }
+
+        if ($this->activity !== null) {
+            return [$this->activity->name];
+        }
+
+        return [];
+    }
+
+    /**
+     * Return all selected activity IDs as strings.
+     *
+     * @return list<string>
+     */
+    public function activityIds(): array
+    {
+        if ($this->relationLoaded('activities') && $this->activities->isNotEmpty()) {
+            return $this->activities->pluck('id')->map(fn ($id): string => (string) $id)->values()->all();
+        }
+
+        if (! $this->relationLoaded('activities')) {
+            $ids = $this->activities()->pluck('activities.id')->map(fn ($id): string => (string) $id)->values()->all();
+            if ($ids !== []) {
+                return $ids;
+            }
+        }
+
+        return $this->activity_id !== null ? [(string) $this->activity_id] : [];
+    }
+
+    public function formattedActivities(): string
+    {
+        $names = $this->activityNames();
+
+        return $names !== [] ? implode(', ', $names) : 'None selected';
     }
 
     /**
@@ -133,6 +225,22 @@ class Participant extends Model
             || Str::endsWith(Str::lower($this->payment_proof_original_name), '.pdf');
     }
 
+    public function formattedAddress(): string
+    {
+        $parts = array_values(array_filter([
+            filled($this->barangay) ? trim((string) $this->barangay) : null,
+            filled($this->city) ? trim((string) $this->city) : null,
+            filled($this->province) ? trim((string) $this->province) : null,
+            filled($this->region) ? trim((string) $this->region) : null,
+        ]));
+
+        if ($parts !== []) {
+            return implode(', ', $parts);
+        }
+
+        return (string) ($this->address ?? '');
+    }
+
     /**
      * Format the participant record for the Admin Participants Dashboard UI.
      *
@@ -143,14 +251,24 @@ class Participant extends Model
         $proofUrl = route('portal.participants.payment-proof', $this);
         $proofDownloadUrl = route('portal.participants.payment-proof', ['participant' => $this, 'download' => 1]);
 
+        $activityIds = $this->activityIds();
+        $activityNames = $this->activityNames();
+
         return [
             'recordId' => $this->id,
             'id' => $this->reference,
             'fullName' => $this->full_name,
             'email' => $this->email,
-            'address' => $this->address,
-            'activityId' => $this->activity_id !== null ? (string) $this->activity_id : '',
-            'activityName' => $this->activity?->name ?? 'Unavailable Activity',
+            'mobileNumber' => $this->mobile_number ?? '',
+            'address' => $this->formattedAddress(),
+            'region' => $this->region ?? '',
+            'province' => $this->province ?? '',
+            'city' => $this->city ?? '',
+            'barangay' => $this->barangay ?? '',
+            'activityId' => $activityIds[0] ?? '',
+            'activityIds' => $activityIds,
+            'activityNames' => $activityNames,
+            'activityName' => $activityNames !== [] ? implode(', ', $activityNames) : 'None selected',
             'clubId' => $this->club_id !== null ? (string) $this->club_id : '',
             'clubName' => $this->club?->name ?? 'Unavailable Club',
             'paymentStatus' => $this->payment_status->value,

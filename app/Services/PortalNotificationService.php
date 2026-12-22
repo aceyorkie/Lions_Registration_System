@@ -24,6 +24,36 @@ class PortalNotificationService
     }
 
     /**
+     * Notify all active Admin users and a specific target user (e.g. a Council Member).
+     */
+    public function notifyAdminsAndUser(
+        ?int $userId,
+        string $type,
+        string $title,
+        string $meta,
+        ?string $url = null,
+        ?string $fallbackCouncil = null,
+    ): void {
+        if ($userId === null && filled($fallbackCouncil)) {
+            $this->notifyAdminsAndCouncil($fallbackCouncil, $type, $title, $meta, $url);
+
+            return;
+        }
+
+        $query = User::query()
+            ->where('status', UserStatus::Active->value)
+            ->where(function ($builder) use ($userId): void {
+                $builder->where('role', UserRole::Admin->value);
+
+                if ($userId !== null) {
+                    $builder->orWhere('id', $userId);
+                }
+            });
+
+        $this->dispatchToUsers($query->get(['id']), $type, $title, $meta, $url);
+    }
+
+    /**
      * Notify all active Admin users and active Council users belonging to a specific council.
      * If $council is null or empty, notifies active Admin users only (or all active councils when $includeAllCouncilsWhenNull is true).
      */

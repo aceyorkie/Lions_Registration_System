@@ -146,36 +146,6 @@ class TicketAssignment extends Model
         return str_pad((string) max(0, $ticketNumber), 6, '0', STR_PAD_LEFT);
     }
 
-    /**
-     * Compute the deterministic per-ticket verification code matching portal-store.js.
-     */
-    public function verificationCodeFor(int $ticketNumber): string
-    {
-        $seed = "{$this->reference}:{$ticketNumber}:LIONS2026";
-        $hash = 2166136261;
-        $length = strlen($seed);
-
-        for ($i = 0; $i < $length; $i++) {
-            $hash ^= ord($seed[$i]);
-            $hash = ($hash * 16777619) & 0xFFFFFFFF;
-        }
-
-        $suffix = substr(str_pad(strtoupper(base_convert((string) $hash, 10, 36)), 6, '0', STR_PAD_LEFT), 0, 6);
-
-        return 'LCR-'.self::formatTicketNumber($ticketNumber).'-'.$suffix;
-    }
-
-    /**
-     * Build the unique QR payload string encoded for an individual ticket number.
-     */
-    public function qrPayloadFor(int $ticketNumber): string
-    {
-        $formattedNo = self::formatTicketNumber($ticketNumber);
-        $code = $this->verificationCodeFor($ticketNumber);
-
-        return "{$code}|{$this->reference}|{$formattedNo}";
-    }
-
     public function isPdfProof(): bool
     {
         return $this->payment_proof_mime === 'application/pdf'
@@ -223,8 +193,6 @@ class TicketAssignment extends Model
             'paymentReviewedBy' => $this->payment_reviewed_by_name,
             'paymentReviewedAt' => $this->payment_reviewed_at?->format('Y-m-d H:i'),
             'rejectionReason' => $this->rejection_reason,
-            'digitalTicketStatus' => $this->digital_ticket_status,
-            'digitalGeneratedAt' => $this->digital_generated_at?->format('Y-m-d H:i'),
             'physicalStatus' => $this->physical_status,
             'physicalReleasedQty' => $this->physical_released_qty,
             'physicalReleases' => $this->relationLoaded('physicalDistributions')

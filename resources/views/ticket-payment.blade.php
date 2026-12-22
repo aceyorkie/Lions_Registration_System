@@ -1,6 +1,12 @@
 @php
     $payment = config('event.payment');
     $maxUploadMb = $payment['max_upload_mb'] ?? 5;
+    $bankAccounts = $payment['bank_accounts'] ?? [[
+        'account_name' => $payment['account_name'] ?? 'Lions Club',
+        'bank_name' => $payment['bank_name'] ?? 'Bank Name',
+        'account_number' => $payment['account_number'] ?? 'XXXX-XXXX-XXXX',
+    ]];
+    $paymentQrUrl = $payment['qr_url'] ?? asset($payment['qr_image'] ?? 'images/payment-qr-placeholder.svg');
 @endphp
 
 <!DOCTYPE html>
@@ -15,7 +21,6 @@
     <link rel="preconnect" href="https://fonts.bunny.net">
     <link href="https://fonts.bunny.net/css?family=plus-jakarta-sans:400,500,600,700,800&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="{{ asset('css/portal.css') }}?v={{ file_exists(public_path('css/portal.css')) ? filemtime(public_path('css/portal.css')) : time() }}">
-    <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.min.js" defer></script>
 </head>
 <body class="tpay-body" data-payment-ref="{{ $reference }}" data-max-upload-mb="{{ $maxUploadMb }}">
     <header class="tpay-header">
@@ -108,18 +113,8 @@
                         <div class="tpay-state-box tpay-state-box--green">
                             <span class="tpay-state-box__icon"><x-icon name="check-circle" :size="26" /></span>
                             <h3>Payment Confirmed!</h3>
-                            <p>Your ticket payment has been verified and your digital tickets are ready.</p>
+                            <p>Your ticket payment has been verified. Your official physical raffle tickets will be released according to your assigned ticket range.</p>
                             <dl class="detail-list" id="tpay-paid-summary" style="width:100%; margin-top:12px;"></dl>
-                            <div style="display:flex; gap:10px; flex-wrap:wrap; margin-top:14px;">
-                                <a href="{{ $pdfDownloadUrl }}" class="p-btn p-btn--primary" id="tpay-btn-download-pdf">
-                                    <x-icon name="download" :size="16" />
-                                    Download Digital Tickets (PDF)
-                                </a>
-                                <button type="button" class="p-btn p-btn--ghost" id="tpay-btn-preview-ticket">
-                                    <x-icon name="ticket" :size="16" />
-                                    Preview Sample Digital Ticket
-                                </button>
-                            </div>
                         </div>
                     </div>
 
@@ -127,16 +122,18 @@
                     <div id="tpay-form-panel">
                         <div class="p-grid p-grid--2" style="gap:14px; margin-bottom:18px;">
                             <div class="p-card p-card--soft" style="padding:16px;">
-                                <h3 style="font-size:13.5px; color:var(--blue-700); margin-bottom:10px;">Bank Transfer (Placeholder)</h3>
-                                <dl class="detail-list">
-                                    <div class="detail-row"><dt>Account Name</dt><dd>{{ $payment['account_name'] }}</dd></div>
-                                    <div class="detail-row"><dt>Bank Name</dt><dd>{{ $payment['bank_name'] }}</dd></div>
-                                    <div class="detail-row"><dt>Account No.</dt><dd class="p-table__id">{{ $payment['account_number'] }}</dd></div>
-                                </dl>
+                                <h3 style="font-size:13.5px; color:var(--blue-700); margin-bottom:10px;">Bank Transfer</h3>
+                                @foreach ($bankAccounts as $account)
+                                    <dl class="detail-list" @if (! $loop->first) style="margin-top:12px; padding-top:12px; border-top:1px solid var(--border);" @endif>
+                                        <div class="detail-row"><dt>Account Name</dt><dd>{{ $account['account_name'] }}</dd></div>
+                                        <div class="detail-row"><dt>Bank Name</dt><dd>{{ $account['bank_name'] }}</dd></div>
+                                        <div class="detail-row"><dt>Account No.</dt><dd class="p-table__id">{{ $account['account_number'] }}</dd></div>
+                                    </dl>
+                                @endforeach
                             </div>
                             <div class="p-card p-card--soft" style="padding:16px; text-align:center; display:flex; flex-direction:column; align-items:center; gap:8px;">
                                 <h3 style="font-size:13.5px; color:var(--blue-700);">Payment QR Code</h3>
-                                <img src="{{ asset($payment['qr_image']) }}" alt="Placeholder payment QR code" width="112" height="112" style="border-radius:10px; border:1px solid var(--border); background:#fff; padding:4px;">
+                                <img src="{{ $paymentQrUrl }}" alt="Payment QR code" width="112" height="112" style="border-radius:10px; border:1px solid var(--border); background:#fff; padding:4px; object-fit:contain;">
                                 <span class="p-help">Scan using your banking or e-wallet app</span>
                             </div>
                         </div>
@@ -190,32 +187,12 @@
         </div>
     </main>
 
-    {{-- Sample Digital Ticket Preview Modal for Paid Participant --}}
-    <dialog id="tpay-ticket-dialog" class="p-dialog" aria-labelledby="tpay-tkt-title">
-        <div class="p-dialog__card">
-            <div class="p-dialog__head">
-                <div>
-                    <h2 id="tpay-tkt-title">Digital Ticket Preview</h2>
-                    <p>Official digital copy matching your physical ticket</p>
-                </div>
-                <button type="button" class="p-icon-btn" aria-label="Close" data-close-dialog>
-                    <x-icon name="x" :size="18" />
-                </button>
-            </div>
-            <div id="tpay-ticket-card-wrap"></div>
-            <div class="p-dialog__actions">
-                <button type="button" class="p-btn p-btn--primary" data-close-dialog>Close</button>
-            </div>
-        </div>
-    </dialog>
-
     <div class="p-toasts" id="portal-toasts" aria-live="polite"></div>
 
     @php
         $ticketPaymentConfig = [
             'assignment' => $assignmentPayload,
             'submitUrl' => $submitUrl,
-            'pdfDownloadUrl' => $pdfDownloadUrl,
         ];
     @endphp
     <script>

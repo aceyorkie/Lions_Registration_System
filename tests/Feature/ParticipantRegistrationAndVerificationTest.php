@@ -38,8 +38,12 @@ class ParticipantRegistrationAndVerificationTest extends TestCase
 
         $response = $this->postJson(route('registration.store'), [
             'full_name' => 'Juan Dela Cruz',
+            'mobile_number' => '0917 123 4567',
             'email' => 'Juan.DelaCruz@Example.com',
-            'address' => '142 Rizal Avenue, Makati City',
+            'region' => 'Davao Region (Region XI)',
+            'province' => 'Davao Del Sur',
+            'city' => 'City of Davao',
+            'barangay' => 'Brgy. Poblacion',
             'activity' => $activity->id,
             'club' => $club->id,
             'payment_proof' => $proof,
@@ -48,7 +52,12 @@ class ParticipantRegistrationAndVerificationTest extends TestCase
 
         $response->assertCreated()
             ->assertJsonPath('registration.full_name', 'Juan Dela Cruz')
+            ->assertJsonPath('registration.mobile_number', '0917 123 4567')
             ->assertJsonPath('registration.email', 'juan.delacruz@example.com')
+            ->assertJsonPath('registration.region', 'Davao Region (Region XI)')
+            ->assertJsonPath('registration.province', 'Davao Del Sur')
+            ->assertJsonPath('registration.city', 'City of Davao')
+            ->assertJsonPath('registration.barangay', 'Brgy. Poblacion')
             ->assertJsonPath('registration.activity', 'Activity A')
             ->assertJsonPath('registration.club', 'Club A')
             ->assertJsonPath('registration.payment_proof', 'gcash-receipt.png')
@@ -56,6 +65,12 @@ class ParticipantRegistrationAndVerificationTest extends TestCase
 
         $participant = Participant::query()->with(['activity', 'club'])->first();
         $this->assertNotNull($participant);
+        $this->assertSame('0917 123 4567', $participant->mobile_number);
+        $this->assertSame('Davao Region (Region XI)', $participant->region);
+        $this->assertSame('Davao Del Sur', $participant->province);
+        $this->assertSame('City of Davao', $participant->city);
+        $this->assertSame('Brgy. Poblacion', $participant->barangay);
+        $this->assertSame('Brgy. Poblacion, City of Davao, Davao Del Sur, Davao Region (Region XI)', $participant->address);
         $this->assertSame($activity->id, $participant->activity_id);
         $this->assertSame($club->id, $participant->club_id);
         $this->assertSame('Activity A', $participant->activity->name);
@@ -74,21 +89,27 @@ class ParticipantRegistrationAndVerificationTest extends TestCase
         $emptyResponse->assertUnprocessable()
             ->assertJsonValidationErrors([
                 'full_name',
+                'mobile_number',
                 'email',
-                'address',
-                'activity',
+                'region',
+                'province',
+                'city',
                 'club',
                 'payment_proof',
                 'terms',
-            ]);
+            ])
+            ->assertJsonMissingValidationErrors(['activities']);
 
         $badFile = UploadedFile::fake()->create('malware.exe', 100, 'application/octet-stream');
 
         $invalidResponse = $this->postJson(route('registration.store'), [
             'full_name' => 'A',
+            'mobile_number' => 'abc',
             'email' => 'invalid-email',
-            'address' => '123',
-            'activity' => 'unknown-activity',
+            'region' => 'Davao Region (Region XI)',
+            'province' => 'Metro Manila',
+            'city' => 'City of Makati',
+            'activities' => ['unknown-activity'],
             'club' => 'unknown-club',
             'payment_proof' => $badFile,
             'terms' => false,
@@ -97,9 +118,11 @@ class ParticipantRegistrationAndVerificationTest extends TestCase
         $invalidResponse->assertUnprocessable()
             ->assertJsonValidationErrors([
                 'full_name',
+                'mobile_number',
                 'email',
-                'address',
-                'activity',
+                'province',
+                'city',
+                'activities.0',
                 'club',
                 'payment_proof',
                 'terms',
@@ -363,5 +386,108 @@ class ParticipantRegistrationAndVerificationTest extends TestCase
             'activity_id' => $activity->id,
             'club_id' => $club->id,
         ]);
+    }
+
+    public function test_participant_can_register_without_selecting_any_activity(): void
+    {
+        Storage::fake('local');
+        $club = Club::factory()->create(['name' => 'Davao Host Lions Club']);
+
+        $response = $this->postJson(route('registration.store'), [
+            'full_name' => 'Ana Lim',
+            'mobile_number' => '09175551234',
+            'email' => 'ana.lim@example.com',
+            'region' => 'Davao Region (Region XI)',
+            'province' => 'Davao Del Sur',
+            'city' => 'City of Davao',
+            'club' => $club->id,
+            'payment_proof' => UploadedFile::fake()->image('receipt.png', 400, 400),
+            'terms' => '1',
+        ]);
+
+        $response->assertCreated()
+            ->assertJsonPath('registration.full_name', 'Ana Lim')
+            ->assertJsonPath('registration.activity', 'None selected')
+            ->assertJsonPath('registration.activities', []);
+
+        $participant = Participant::query()->with('activities')->where('email', 'ana.lim@example.com')->firstOrFail();
+        $this->assertNull($participant->activity_id);
+        $this->assertCount(0, $participant->activities);
+    }
+
+    public function test_participant_can_select_multiple_activities_and_appears_across_modules(): void
+    {
+        Storage::fake('local');
+        Mail::fake();
+
+        $admin = User::factory()->admin()->create();
+        $activityA = Activity::factory()->create(['code' => 'ACT-M01', 'name' => 'Medical Mission', 'venue' => 'Hall A']);
+        $activityB = Activity::factory()->create(['code' => 'ACT-M02', 'name' => 'Tree Planting', 'venue' => 'Park B']);
+        $club = Club::factory()->create(['name' => 'Davao Host Lions Club']);
+
+        $response = $this->postJson(route('registration.store'), [
+            'full_name' => 'Multi Activity Lion',
+            'mobile_number' => '09178889999',
+            'email' => 'multi@example.com',
+            'region' => 'Davao Region (Region XI)',
+            'province' => 'Davao Del Sur',
+            'city' => 'City of Davao',
+            'barangay' => 'Buhangin',
+            'activities' => [$activityA->id, $activityB->id],
+            'club' => $club->id,
+            'payment_proof' => UploadedFile::fake()->image('receipt.png', 400, 400),
+            'terms' => '1',
+        ]);
+
+        $response->assertCreated()
+            ->assertJsonPath('registration.activity', 'Medical Mission, Tree Planting')
+            ->assertJsonPath('registration.activities', ['Medical Mission', 'Tree Planting']);
+
+        $participant = Participant::query()->with('activities')->where('email', 'multi@example.com')->firstOrFail();
+        $this->assertCount(2, $participant->activities);
+
+        // Approve payment so QR token is generated
+        $this->actingAs($admin)
+            ->patchJson(route('portal.participants.payment-status', $participant), [
+                'status' => PaymentStatus::Approved->value,
+            ])
+            ->assertOk();
+
+        $participant->refresh();
+
+        // Can check in at BOTH selected activities via QR Scanner
+        $this->actingAs($admin)
+            ->postJson(route('portal.scanner.check-in'), [
+                'activity_id' => $activityA->id,
+                'qr_token' => $participant->qr_token,
+            ])
+            ->assertCreated();
+
+        $this->actingAs($admin)
+            ->postJson(route('portal.scanner.check-in'), [
+                'activity_id' => $activityB->id,
+                'qr_token' => $participant->qr_token,
+            ])
+            ->assertCreated();
+
+        // Appears in Attendance Monitoring for BOTH activities
+        $this->actingAs($admin)
+            ->getJson(route('portal.activities.attendance', ['activity' => $activityA->code]))
+            ->assertOk()
+            ->assertJsonPath('summary.total', 1)
+            ->assertJsonPath('summary.checkedIn', 1);
+
+        $this->actingAs($admin)
+            ->getJson(route('portal.activities.attendance', ['activity' => $activityB->code]))
+            ->assertOk()
+            ->assertJsonPath('summary.total', 1)
+            ->assertJsonPath('summary.checkedIn', 1);
+
+        // Appears in Reports when filtering by either activity
+        $this->actingAs($admin)
+            ->getJson(route('portal.reports', ['activity_id' => $activityB->id]))
+            ->assertOk()
+            ->assertJsonPath('summary.totalParticipants', 1)
+            ->assertJsonFragment(['fullName' => 'Multi Activity Lion']);
     }
 }

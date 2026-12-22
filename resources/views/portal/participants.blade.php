@@ -8,7 +8,7 @@
 
     <div class="p-stack">
         {{-- Mini Summary Strip --}}
-        <section class="p-grid p-grid--4" aria-label="Participant Summary">
+        <section class="p-grid p-grid--4 kpi-grid kpi-grid--4" aria-label="Participant Summary">
             <x-portal.kpi-card label="Total Participants" icon="users" tone="blue" key="part_total" />
             <x-portal.kpi-card label="Approved Payments" icon="check-circle" tone="green" key="part_approved" meta-key="part_qr_meta" />
             <x-portal.kpi-card label="Pending Payments" icon="clock" tone="amber" key="part_pending" meta="Requires manual review" />
@@ -393,9 +393,15 @@
                     <label for="edit-part-name" class="p-label">Full Name</label>
                     <input id="edit-part-name" name="fullName" type="text" class="p-input" required>
                 </div>
-                <div class="p-field">
-                    <label for="edit-part-email" class="p-label">Email Address</label>
-                    <input id="edit-part-email" name="email" type="email" class="p-input" required>
+                <div class="p-form__row">
+                    <div class="p-field">
+                        <label for="edit-part-mobile" class="p-label">Mobile Number</label>
+                        <input id="edit-part-mobile" name="mobileNumber" type="tel" class="p-input" placeholder="e.g. 0917 123 4567">
+                    </div>
+                    <div class="p-field">
+                        <label for="edit-part-email" class="p-label">Email Address</label>
+                        <input id="edit-part-email" name="email" type="email" class="p-input" required>
+                    </div>
                 </div>
                 <div class="p-field">
                     <label for="edit-part-address" class="p-label">Address</label>

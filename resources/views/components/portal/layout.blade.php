@@ -42,6 +42,11 @@
     <link rel="stylesheet" href="{{ asset('css/portal.css') }}?v={{ file_exists(public_path('css/portal.css')) ? filemtime(public_path('css/portal.css')) : time() }}">
 
     <script>
+        try {
+            if (localStorage.getItem('lions_portal_sidebar_collapsed') === '1') {
+                document.documentElement.dataset.sidebarCollapsed = 'true';
+            }
+        } catch (e) {}
         window.__PORTAL_USER__ = @json($portalSession);
         window.__PORTAL_NOTIFICATIONS__ = @json($portalNotifications);
     </script>

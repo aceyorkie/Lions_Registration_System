@@ -34,9 +34,8 @@ class TicketPaymentConfirmed extends Mailable
                     'id' => $this->assignmentRecord->reference,
                     'range' => $this->assignmentRecord->formattedRange(),
                     'quantity' => $this->assignmentRecord->quantity,
+                    'council' => $this->assignmentRecord->council ?: 'Lions Club Organizers',
                     'totalAmount' => '₱'.number_format((float) $this->assignmentRecord->total_amount, 0),
-                    'downloadUrl' => route('ticket.payment.pdf', ['reference' => $this->assignmentRecord->payment_token]),
-                    'portalUrl' => route('ticket.payment', ['reference' => $this->assignmentRecord->payment_token]),
                 ],
             ],
         );

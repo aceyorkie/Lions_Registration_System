@@ -35,30 +35,34 @@ class ClubManagementTest extends TestCase
             ->get(route('portal.clubs'))
             ->assertOk()
             ->assertSee('Makati Host Lions Club')
-            ->assertSee('CLB-101');
+            ->assertSee('CLB-101')
+            ->assertDontSee('id="btn-add-club"', false)
+            ->assertDontSee('Add New Club');
 
         $this->actingAs($council)
             ->get(route('portal.clubs'))
             ->assertOk()
             ->assertSee('Makati Host Lions Club')
-            ->assertSee('CLB-101');
+            ->assertSee('CLB-101')
+            ->assertSee('id="btn-add-club"', false)
+            ->assertSee('Add New Club');
     }
 
-    public function test_admin_and_council_can_create_clubs_and_they_appear_on_landing_page_and_dropdown(): void
+    public function test_only_council_can_create_clubs_and_new_clubs_appear_for_admin_landing_page_and_dropdown(): void
     {
         $admin = User::factory()->admin()->create();
         $council = User::factory()->council('District Council B')->create();
 
-        $adminResponse = $this->actingAs($admin)->postJson(route('portal.clubs.store'), [
-            'name' => 'Manila Bay Lions Club',
-            'description' => 'Service chapter along Manila Bay.',
-            'council' => 'District Council A',
-            'status' => ClubStatus::Active->value,
-        ]);
+        $this->actingAs($admin)
+            ->postJson(route('portal.clubs.store'), [
+                'name' => 'Manila Bay Lions Club',
+                'description' => 'Service chapter along Manila Bay.',
+                'council' => 'District Council A',
+                'status' => ClubStatus::Active->value,
+            ])
+            ->assertForbidden();
 
-        $adminResponse->assertCreated()
-            ->assertJsonPath('club.name', 'Manila Bay Lions Club')
-            ->assertJsonPath('club.slug', 'manila-bay-lions-club');
+        $this->assertDatabaseMissing('clubs', ['name' => 'Manila Bay Lions Club']);
 
         $councilResponse = $this->actingAs($council)->postJson(route('portal.clubs.store'), [
             'name' => 'Quezon City Central Lions Club',
@@ -71,35 +75,68 @@ class ClubManagementTest extends TestCase
             ->assertJsonPath('club.name', 'Quezon City Central Lions Club')
             ->assertJsonPath('club.slug', 'quezon-city-central-lions-club');
 
-        $adminClubId = $adminResponse->json('club.recordId');
         $councilClubId = $councilResponse->json('club.recordId');
+
+        $this->actingAs($admin)
+            ->get(route('portal.clubs'))
+            ->assertOk()
+            ->assertSee('Quezon City Central Lions Club');
 
         $landing = $this->get(route('home'));
         $landing->assertOk()
-            ->assertSee('Manila Bay Lions Club')
             ->assertSee('Quezon City Central Lions Club')
-            ->assertSee('<option value="'.$adminClubId.'">Manila Bay Lions Club</option>', false)
             ->assertSee('<option value="'.$councilClubId.'">Quezon City Central Lions Club</option>', false);
     }
 
     public function test_creating_club_prevents_incomplete_or_duplicate_records(): void
     {
-        $admin = User::factory()->admin()->create();
+        $council = User::factory()->council()->create();
         Club::factory()->create(['name' => 'Existing Lions Club']);
 
-        $emptyResponse = $this->actingAs($admin)->postJson(route('portal.clubs.store'), [
+        $emptyResponse = $this->actingAs($council)->postJson(route('portal.clubs.store'), [
             'name' => '',
             'status' => 'Unknown',
         ]);
         $emptyResponse->assertUnprocessable()
             ->assertJsonValidationErrors(['name', 'status']);
 
-        $duplicateResponse = $this->actingAs($admin)->postJson(route('portal.clubs.store'), [
+        $duplicateResponse = $this->actingAs($council)->postJson(route('portal.clubs.store'), [
             'name' => 'Existing Lions Club',
             'status' => ClubStatus::Active->value,
         ]);
         $duplicateResponse->assertUnprocessable()
             ->assertJsonValidationErrors(['name']);
+    }
+
+    public function test_admin_can_still_edit_toggle_and_delete_clubs(): void
+    {
+        $admin = User::factory()->admin()->create();
+        $club = Club::factory()->create([
+            'slug' => 'cebu-lions',
+            'name' => 'Cebu Lions Club',
+            'status' => ClubStatus::Active,
+        ]);
+
+        $this->actingAs($admin)
+            ->putJson(route('portal.clubs.update', $club), [
+                'name' => 'Cebu Premier Lions Club',
+                'description' => 'Updated by Admin.',
+                'council' => 'District Council A',
+                'status' => ClubStatus::Active->value,
+            ])
+            ->assertOk()
+            ->assertJsonPath('club.name', 'Cebu Premier Lions Club');
+
+        $this->actingAs($admin)
+            ->patchJson(route('portal.clubs.status', $club))
+            ->assertOk()
+            ->assertJsonPath('club.status', ClubStatus::Inactive->value);
+
+        $this->actingAs($admin)
+            ->deleteJson(route('portal.clubs.destroy', $club))
+            ->assertOk();
+
+        $this->assertDatabaseMissing('clubs', ['id' => $club->id]);
     }
 
     public function test_council_can_edit_club_and_updates_reflect_on_landing_page(): void
@@ -148,8 +185,11 @@ class ClubManagementTest extends TestCase
 
         $this->postJson(route('registration.store'), [
             'full_name' => 'Juan Dela Cruz',
+            'mobile_number' => '09171234567',
             'email' => 'juan@example.com',
-            'address' => '142 Rizal Avenue, Sample City',
+            'region' => 'NCR (National Capital Region)',
+            'province' => 'Metro Manila',
+            'city' => 'City of Makati',
             'activity' => $activity->id,
             'club' => $club->id,
             'payment_proof' => UploadedFile::fake()->image('receipt.png'),
@@ -189,8 +229,11 @@ class ClubManagementTest extends TestCase
 
         $this->postJson(route('registration.store'), [
             'full_name' => 'Maria Santos',
+            'mobile_number' => '09181234567',
             'email' => 'maria@example.com',
-            'address' => '88 Bonifacio St, North District',
+            'region' => 'NCR (National Capital Region)',
+            'province' => 'Metro Manila',
+            'city' => 'City of Manila',
             'activity' => $activity->id,
             'club' => $club->id,
             'payment_proof' => UploadedFile::fake()->image('receipt.png'),

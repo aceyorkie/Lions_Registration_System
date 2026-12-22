@@ -43,7 +43,7 @@
                         <img src="{{ asset('images/lions-logo.png') }}" alt="" width="36" height="36">
                         <div>
                             <p class="mini-card__title">{{ config('event.name') }}</p>
-                            <p class="mini-card__muted">Event details coming soon</p>
+                            <p class="mini-card__muted">{{ config('event.tagline') }}</p>
                         </div>
                     </div>
                     <ul class="mini-card__list">

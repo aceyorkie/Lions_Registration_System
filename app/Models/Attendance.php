@@ -11,8 +11,10 @@ use Illuminate\Support\Str;
 
 #[Fillable([
     'checkin_code',
+    'attendance_type',
     'participant_id',
     'activity_id',
+    'unique_scope',
     'venue',
     'scanned_by',
     'scanned_at',
@@ -22,6 +24,35 @@ class Attendance extends Model
 {
     /** @use HasFactory<AttendanceFactory> */
     use HasFactory;
+
+    public const string TYPE_MAIN_VENUE = 'main_venue';
+
+    public const string TYPE_ACTIVITY = 'activity';
+
+    protected static function booted(): void
+    {
+        static::saving(function (Attendance $attendance): void {
+            if (blank($attendance->attendance_type)) {
+                $attendance->attendance_type = $attendance->activity_id === null
+                    ? self::TYPE_MAIN_VENUE
+                    : self::TYPE_ACTIVITY;
+            }
+
+            if ($attendance->attendance_type === self::TYPE_MAIN_VENUE) {
+                $attendance->activity_id = null;
+                $attendance->unique_scope = self::TYPE_MAIN_VENUE;
+            } else {
+                $attendance->unique_scope = self::scopeFor(self::TYPE_ACTIVITY, $attendance->activity_id);
+            }
+        });
+    }
+
+    public static function scopeFor(string $attendanceType, ?int $activityId = null): string
+    {
+        return $attendanceType === self::TYPE_MAIN_VENUE
+            ? self::TYPE_MAIN_VENUE
+            : self::TYPE_ACTIVITY.':'.(int) $activityId;
+    }
 
     /**
      * Get the attributes that should be cast.
@@ -59,6 +90,11 @@ class Attendance extends Model
         return $this->belongsTo(User::class, 'scanned_by');
     }
 
+    public function isMainVenue(): bool
+    {
+        return $this->attendance_type === self::TYPE_MAIN_VENUE;
+    }
+
     /**
      * Generate a unique check-in code (e.g. CHK-2026-4A9F12).
      */
@@ -80,9 +116,13 @@ class Attendance extends Model
      */
     public function toPortalArray(): array
     {
+        $isMainVenue = $this->isMainVenue();
+
         return [
             'recordId' => $this->id,
             'id' => $this->checkin_code,
+            'attendanceType' => $this->attendance_type ?: ($isMainVenue ? self::TYPE_MAIN_VENUE : self::TYPE_ACTIVITY),
+            'attendanceTypeLabel' => $isMainVenue ? 'Main Venue' : 'Activity',
             'participantRecordId' => $this->participant_id,
             'participantId' => $this->participant?->reference ?? '—',
             'participantName' => $this->participant?->full_name ?? 'Unknown Participant',
@@ -90,8 +130,8 @@ class Attendance extends Model
             'clubName' => $this->participant?->club?->name ?? 'Unavailable Club',
             'paymentStatus' => $this->participant?->payment_status?->value ?? 'Pending',
             'qrToken' => $this->participant?->qr_token ?? '',
-            'activityId' => (string) $this->activity_id,
-            'activityName' => $this->activity?->name ?? 'Unavailable Activity',
+            'activityId' => $this->activity_id !== null ? (string) $this->activity_id : '',
+            'activityName' => $isMainVenue ? 'Main Venue' : ($this->activity?->name ?? 'Unavailable Activity'),
             'venue' => $this->venue,
             'date' => $this->scanned_at?->format('Y-m-d') ?? now()->format('Y-m-d'),
             'time' => $this->scanned_at?->format('h:i A') ?? now()->format('h:i A'),

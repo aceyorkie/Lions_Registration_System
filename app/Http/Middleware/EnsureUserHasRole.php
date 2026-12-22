@@ -28,7 +28,11 @@ class EnsureUserHasRole
         }
 
         if ($request->expectsJson()) {
-            return response()->json(['message' => 'Access restricted to Administrators.'], Response::HTTP_FORBIDDEN);
+            $message = $roles === ['council']
+                ? 'Access restricted to Council accounts.'
+                : 'Access restricted to Administrators.';
+
+            return response()->json(['message' => $message], Response::HTTP_FORBIDDEN);
         }
 
         return response()->view('portal.forbidden', [

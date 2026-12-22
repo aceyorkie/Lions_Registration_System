@@ -29,12 +29,25 @@ class LandingPageTest extends TestCase
     {
         $response = $this->get(route('home'));
 
-        $response->assertSee('name="full_name"', false)
+        $response->assertSee('data-stepper-item="1"', false)
+            ->assertSee('data-stepper-item="2"', false)
+            ->assertSee('data-stepper-item="3"', false)
+            ->assertSee('data-form-step="1"', false)
+            ->assertSee('data-form-step="2"', false)
+            ->assertSee('data-form-step="3"', false)
+            ->assertSee('data-step-skip', false)
+            ->assertSee('Continue to Activities')
+            ->assertSee('Continue to Payment')
+            ->assertSee('name="full_name"', false)
             ->assertSee('placeholder="Enter your full name"', false)
+            ->assertSee('name="mobile_number"', false)
             ->assertSee('type="email"', false)
             ->assertSee('placeholder="Enter your email address"', false)
-            ->assertSee('placeholder="Enter your complete address"', false)
-            ->assertSee('name="activity"', false)
+            ->assertSee('name="region"', false)
+            ->assertSee('name="province"', false)
+            ->assertSee('name="city"', false)
+            ->assertSee('name="barangay"', false)
+            ->assertSee('data-field="activities"', false)
             ->assertSee('name="club"', false)
             ->assertSee('name="terms"', false);
     }
@@ -61,7 +74,9 @@ class LandingPageTest extends TestCase
 
         $response = $this->get(route('home'));
 
-        $response->assertSee('<option value="'.$activity->id.'">Custom Activity</option>', false)
+        $response->assertSee('name="activities[]"', false)
+            ->assertSee('value="'.$activity->id.'"', false)
+            ->assertSee('Custom Activity')
             ->assertDontSee('Hidden Activity')
             ->assertSee('<option value="'.$club->id.'">Custom Club</option>', false)
             ->assertDontSee('Hidden Club');

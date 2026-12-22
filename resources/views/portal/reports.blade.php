@@ -9,7 +9,33 @@
         {{-- Report Filters Bar --}}
         <section class="p-card rep-filters-card" aria-label="Report Filters">
             <div class="rep-filters-bar">
-                <div class="rep-filters-bar__fields">
+                {{-- Mobile-only compact header: Filter toggle + quick Print/Export actions --}}
+                <div class="rep-filters-mobile-bar">
+                    <button
+                        type="button"
+                        class="p-btn p-btn--ghost p-btn--sm tkt-filter-toggle"
+                        id="btn-rep-toggle-filters"
+                        aria-expanded="false"
+                        aria-controls="rep-filters-fields"
+                    >
+                        <x-icon name="sliders" :size="15" />
+                        <span>Filters</span>
+                        <span class="tkt-filter-badge" id="rep-filter-count" hidden>0</span>
+                    </button>
+
+                    <div class="rep-filters-mobile-actions">
+                        <button type="button" class="p-btn p-btn--ghost p-btn--sm" data-rep-print-proxy aria-label="Print report">
+                            <x-icon name="printer" :size="15" />
+                            <span>Print</span>
+                        </button>
+                        <button type="button" class="p-btn p-btn--primary p-btn--sm" data-rep-export-proxy>
+                            <x-icon name="download" :size="15" />
+                            <span>Export CSV</span>
+                        </button>
+                    </div>
+                </div>
+
+                <div class="rep-filters-bar__fields" id="rep-filters-fields">
                     <div class="p-field" style="gap:5px;">
                         <label for="rep-date-from" class="p-help" style="font-weight:700;">From Date</label>
                         <input id="rep-date-from" type="date" class="p-input p-input--compact">
@@ -30,7 +56,7 @@
                             <option value="">All Clubs</option>
                         </select>
                     </div>
-                    <button type="button" class="p-btn p-btn--ghost p-btn--sm" id="rep-reset">Reset</button>
+                    <button type="button" class="p-btn p-btn--ghost p-btn--sm rep-filters-reset" id="rep-reset">Reset</button>
                 </div>
 
                 <div class="rep-filters-bar__actions">
@@ -47,39 +73,12 @@
         </section>
 
         {{-- Summary KPI Cards (Balanced 3 + 2 Bento Grid) --}}
-        <section class="rep-kpi-grid" aria-label="Report Summary">
+        <section class="rep-kpi-grid kpi-grid kpi-grid--5" aria-label="Report Summary">
             <x-portal.kpi-card label="Total Participants" icon="users" tone="blue" key="rep_total" meta-key="rep_total_meta" />
             <x-portal.kpi-card label="Approved Payments" icon="check-circle" tone="green" key="rep_approved" meta-key="rep_approved_meta" />
             <x-portal.kpi-card label="Pending Payments" icon="clock" tone="amber" key="rep_pending" meta-key="rep_pending_meta" />
             <x-portal.kpi-card label="Collected Amount" icon="receipt" tone="blue" key="rep_collected" meta="Confirmed" />
             <x-portal.kpi-card label="Tickets Distributed" icon="ticket" tone="yellow" key="rep_tickets_dist" meta-key="rep_tickets_meta" />
-        </section>
-
-        {{-- Line + Doughnut Charts (Balanced Side-by-Side Analytics Row) --}}
-        <section class="rep-charts-row" aria-label="Registration and Payment Analytics">
-            <article class="p-card rep-chart-card">
-                <div class="p-card__head">
-                    <div>
-                        <h2 class="p-card__title">Registration Summary Trend</h2>
-                        <p class="p-card__sub">Daily participant sign-ups across the selected period</p>
-                    </div>
-                    <span class="p-badge p-badge--blue p-badge--plain" id="rep-trend-peak">Peak: 0/day</span>
-                </div>
-                <div class="rep-chart-stage">
-                    <div class="chart-box" id="rep-line-chart"></div>
-                </div>
-            </article>
-
-            <article class="p-card rep-chart-card">
-                <div class="p-card__head">
-                    <div>
-                        <h2 class="p-card__title">Payment Collection Summary</h2>
-                        <p class="p-card__sub">Approved, pending, and rejected breakdown</p>
-                    </div>
-                    <span class="p-badge p-badge--green p-badge--plain" id="rep-collection-rate">0% approved</span>
-                </div>
-                <div class="rep-doughnut-stage" id="rep-payment-doughnut"></div>
-            </article>
         </section>
 
         {{-- Activity Bar + Club Participation + Ticket Distribution --}}

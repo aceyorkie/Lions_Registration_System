@@ -15,6 +15,8 @@
     ]);
     $fullName = data_get($participant ?? [], 'full_name', 'Participant Name');
     $email = data_get($participant ?? [], 'email', 'participant@example.com');
+    $mobileNumber = data_get($participant ?? [], 'mobile_number');
+    $address = data_get($participant ?? [], 'address');
     $activity = data_get($participant ?? [], 'activity', 'Activity A');
     $club = data_get($participant ?? [], 'club', 'Club A');
     $reference = data_get($participant ?? [], 'reference', 'LC-2026-001');
@@ -86,6 +88,18 @@
                                                 <td style="padding:6px 0;border-top:1px dashed #e6ecf5;color:#6e7894;">Email Address</td>
                                                 <td align="right" style="padding:6px 0;border-top:1px dashed #e6ecf5;color:#0f1b3d;font-weight:600;">{{ $email }}</td>
                                             </tr>
+                                            @if (filled($mobileNumber))
+                                                <tr>
+                                                    <td style="padding:6px 0;border-top:1px dashed #e6ecf5;color:#6e7894;">Mobile Number</td>
+                                                    <td align="right" style="padding:6px 0;border-top:1px dashed #e6ecf5;color:#0f1b3d;font-weight:600;">{{ $mobileNumber }}</td>
+                                                </tr>
+                                            @endif
+                                            @if (filled($address))
+                                                <tr>
+                                                    <td style="padding:6px 0;border-top:1px dashed #e6ecf5;color:#6e7894;">Address</td>
+                                                    <td align="right" style="padding:6px 0;border-top:1px dashed #e6ecf5;color:#0f1b3d;font-weight:600;">{{ $address }}</td>
+                                                </tr>
+                                            @endif
                                             <tr>
                                                 <td style="padding:6px 0;border-top:1px dashed #e6ecf5;color:#6e7894;">Selected Activity</td>
                                                 <td align="right" style="padding:6px 0;border-top:1px dashed #e6ecf5;color:#0f1b3d;font-weight:700;">{{ $activity }}</td>

@@ -42,6 +42,14 @@ class User extends Authenticatable
         return $this->hasMany(PortalNotification::class);
     }
 
+    /**
+     * @return HasMany<TicketAllocation, $this>
+     */
+    public function ticketAllocations(): HasMany
+    {
+        return $this->hasMany(TicketAllocation::class, 'council_user_id');
+    }
+
     public function isAdmin(): bool
     {
         return $this->role === UserRole::Admin;

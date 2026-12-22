@@ -12,28 +12,30 @@
                 <div>
                     <h2 class="p-card__title">Lions Club Directory</h2>
                 </div>
-                <button type="button" class="p-btn p-btn--primary" id="btn-add-club">
-                    <x-icon name="plus" :size="17" />
-                    Add New Club
-                </button>
+                @if ($canCreateClub)
+                    <button type="button" class="p-btn p-btn--primary" id="btn-add-club">
+                        <x-icon name="plus" :size="17" />
+                        Add New Club
+                    </button>
+                @endif
             </div>
 
             <div class="p-toolbar">
                 <div class="p-filters">
                     <div class="p-search">
                         <x-icon name="search" :size="16" />
-                        <input type="search" id="club-search" placeholder="Search club ID, name, or council…">
+                        <input type="search" id="club-search" placeholder="Search club ID, name, or council member…">
                     </div>
                     <select id="club-filter-status" class="p-select p-select--compact" aria-label="Filter by status">
                         <option value="">All Status</option>
                         <option value="Active">Active</option>
                         <option value="Inactive">Inactive</option>
                     </select>
-                    <select id="club-filter-council" class="p-select p-select--compact" aria-label="Filter by assigned council">
-                        <option value="">All Councils</option>
-                        <option value="District Council A">District Council A</option>
-                        <option value="District Council B">District Council B</option>
-                        <option value="District Council C">District Council C</option>
+                    <select id="club-filter-council" class="p-select p-select--compact" aria-label="Filter by council member">
+                        <option value="">All Council Members</option>
+                        @foreach ($councilMembers as $member)
+                            <option value="{{ $member['name'] }}">{{ $member['name'] }}</option>
+                        @endforeach
                     </select>
                 </div>
             </div>
@@ -44,7 +46,7 @@
                         <tr>
                             <th>Club ID</th>
                             <th>Club Name</th>
-                            <th>Assigned Council</th>
+                            <th>Council Member</th>
                             <th>Registered Participants</th>
                             <th>Date Created</th>
                             <th>Status</th>
@@ -57,13 +59,13 @@
         </article>
     </div>
 
-    {{-- Add / Edit Club Modal --}}
+    {{-- Club Form Modal --}}
     <dialog id="club-form-dialog" class="p-dialog" aria-labelledby="club-dialog-title">
         <div class="p-dialog__card">
             <div class="p-dialog__head">
                 <div>
-                    <h2 id="club-dialog-title">Add New Club</h2>
-                    <p>Create or update a Lions Club record.</p>
+                    <h2 id="club-dialog-title">{{ $canCreateClub ? 'Add New Club' : 'Edit Club' }}</h2>
+                    <p>{{ $canCreateClub ? 'Create or update a Lions Club record.' : 'Update an existing Lions Club record.' }}</p>
                 </div>
                 <button type="button" class="p-icon-btn" aria-label="Close" data-close-dialog>
                     <x-icon name="x" :size="18" />
@@ -82,12 +84,12 @@
                 </div>
                 <div class="p-form__row">
                     <div class="p-field">
-                        <label for="club-council" class="p-label">Assigned Council <span style="font-weight:500; color:var(--muted);">(optional)</span></label>
+                        <label for="club-council" class="p-label">Council Member <span style="font-weight:500; color:var(--muted);">(optional)</span></label>
                         <select id="club-council" name="council" class="p-select">
                             <option value="">Unassigned</option>
-                            <option value="District Council A">District Council A</option>
-                            <option value="District Council B">District Council B</option>
-                            <option value="District Council C">District Council C</option>
+                            @foreach ($councilMembers as $member)
+                                <option value="{{ $member['name'] }}">{{ $member['name'] }} ({{ $member['email'] }})</option>
+                            @endforeach
                         </select>
                     </div>
                     <div class="p-field">

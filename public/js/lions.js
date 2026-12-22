@@ -192,15 +192,16 @@
     }
 
     const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+    const MOBILE_PATTERN = /^[0-9+\-\s()]{7,25}$/;
     const ALLOWED_EXTENSIONS = ['jpg', 'jpeg', 'png', 'pdf'];
     const ALLOWED_MIMES = ['image/jpeg', 'image/png', 'application/pdf'];
     const MAX_UPLOAD_MB = Number(form.dataset.maxUploadMb) || 5;
     const MAX_UPLOAD_BYTES = MAX_UPLOAD_MB * 1024 * 1024;
 
     /* ---------- Copy bank account number ---------- */
-    const copyBtn = form.querySelector('[data-copy-account]');
-    const accountNumberEl = form.querySelector('[data-account-number]');
-    if (copyBtn && accountNumberEl) {
+    form.querySelectorAll('[data-copy-account]').forEach((copyBtn) => {
+        const accountNumberEl = copyBtn.closest('.pay-details__acct')?.querySelector('[data-account-number]');
+        if (!accountNumberEl) return;
         copyBtn.addEventListener('click', () => {
             const text = accountNumberEl.textContent.trim();
             const label = copyBtn.querySelector('[data-copy-label]');
@@ -218,7 +219,7 @@
                 showCopied();
             }
         });
-    }
+    });
 
     /* ---------- Proof of Payment upload & temporary preview ---------- */
     const proofInput = form.querySelector('[data-proof-input]');
@@ -385,6 +386,65 @@
         });
     }
 
+    /* ---------- Cascading Philippine Address Dropdowns (Region → Province → City/Municipality) ---------- */
+    const phLocations = window.__PH_LOCATIONS__ || {};
+    const regionSelect = form.querySelector('[data-ph-region]');
+    const provinceSelect = form.querySelector('[data-ph-province]');
+    const citySelect = form.querySelector('[data-ph-city]');
+
+    const populateSelect = (selectEl, items, placeholder) => {
+        if (!selectEl) return;
+        selectEl.innerHTML = '';
+        const placeholderOpt = document.createElement('option');
+        placeholderOpt.value = '';
+        placeholderOpt.disabled = true;
+        placeholderOpt.selected = true;
+        placeholderOpt.textContent = placeholder;
+        selectEl.appendChild(placeholderOpt);
+
+        items.forEach((name) => {
+            const opt = document.createElement('option');
+            opt.value = name;
+            opt.textContent = name;
+            selectEl.appendChild(opt);
+        });
+        selectEl.disabled = items.length === 0;
+    };
+
+    const clearFieldValidationState = (name) => {
+        touched.delete(name);
+        const wrapper = form.querySelector(`[data-field="${name}"]`);
+        const input = form.elements[name];
+        const errorEl = document.getElementById(`${name}-error`);
+        if (wrapper) wrapper.classList.remove('is-valid', 'is-invalid');
+        if (input) input.removeAttribute('aria-invalid');
+        if (errorEl) errorEl.textContent = '';
+    };
+
+    const resetLocationDropdowns = () => {
+        populateSelect(provinceSelect, [], 'Select region first');
+        populateSelect(citySelect, [], 'Select province first');
+    };
+
+    if (regionSelect && provinceSelect && citySelect) {
+        regionSelect.addEventListener('change', () => {
+            const region = regionSelect.value;
+            const provinces = region && phLocations[region] ? Object.keys(phLocations[region]) : [];
+            populateSelect(provinceSelect, provinces, provinces.length ? 'Select your province' : 'Select region first');
+            populateSelect(citySelect, [], 'Select province first');
+            clearFieldValidationState('province');
+            clearFieldValidationState('city');
+        });
+
+        provinceSelect.addEventListener('change', () => {
+            const region = regionSelect.value;
+            const province = provinceSelect.value;
+            const cities = region && province && phLocations[region]?.[province] ? phLocations[region][province] : [];
+            populateSelect(citySelect, cities, cities.length ? 'Select your city / municipality' : 'Select province first');
+            clearFieldValidationState('city');
+        });
+    }
+
     /** Validation rules: each returns an error message or an empty string. */
     const rules = {
         full_name: (value) => {
@@ -392,17 +452,20 @@
             if (value.trim().length < 2) return 'Your name must be at least 2 characters.';
             return '';
         },
+        mobile_number: (value) => {
+            if (!value.trim()) return 'Please enter your mobile number.';
+            if (!MOBILE_PATTERN.test(value.trim())) return 'Please enter a valid mobile number (e.g. 0917 123 4567).';
+            return '';
+        },
         email: (value) => {
             if (!value.trim()) return 'Please enter your email address.';
             if (!EMAIL_PATTERN.test(value.trim())) return 'Please enter a valid email address (e.g. name@example.com).';
             return '';
         },
-        address: (value) => {
-            if (!value.trim()) return 'Please enter your complete address.';
-            if (value.trim().length < 5) return 'Please provide a more complete address.';
-            return '';
-        },
-        activity: (value) => (value ? '' : 'Please select an activity.'),
+        region: (value) => (value ? '' : 'Please select your region.'),
+        province: (value) => (value ? '' : 'Please select your province.'),
+        city: (value) => (value ? '' : 'Please select your city or municipality.'),
+        barangay: (value) => (value.trim().length <= 120 ? '' : 'Barangay must not exceed 120 characters.'),
         club: (value) => (value ? '' : 'Please select your club.'),
         payment_proof: () => {
             if (proofErrorOverride) return proofErrorOverride;
@@ -454,27 +517,37 @@
         });
     });
 
-    /* ---------- Two-step flow: Details → Payment ---------- */
+    /* ---------- Three-step flow: Details → Activities (Optional) → Payment ---------- */
     const STEP_FIELDS = {
-        1: ['full_name', 'email', 'address', 'activity', 'club'],
-        2: ['payment_proof', 'terms'],
+        1: ['full_name', 'mobile_number', 'email', 'region', 'province', 'city', 'barangay', 'club'],
+        2: [],
+        3: ['payment_proof', 'terms'],
+    };
+    const STEP_LABELS = {
+        1: 'Step 1 of 3: Participant Information',
+        2: 'Step 2 of 3: Selected Activities (Optional)',
+        3: 'Step 3 of 3: Payment Information',
     };
     const stepPanels = [...form.querySelectorAll('[data-form-step]')];
     const stepperItems = [...document.querySelectorAll('[data-stepper-item]')];
+    const stepperLines = [...document.querySelectorAll('[data-stepper-line]')];
     const stepper = document.querySelector('[data-stepper]');
     const stepAnnouncer = document.querySelector('[data-step-announcer]');
     const registerCard = form.closest('.register__card');
     let currentStep = 1;
 
+    const getSelectedActivityLabels = () => [...form.querySelectorAll('[data-activity-checkbox]:checked')]
+        .map((cb) => cb.dataset.activityLabel || cb.value)
+        .filter(Boolean);
+
     const updateStepSummary = () => {
-        const nameEl = form.querySelector('[data-step-summary-name]');
-        const metaEl = form.querySelector('[data-step-summary-meta]');
-        if (nameEl) nameEl.textContent = form.elements.full_name.value.trim() || '—';
-        if (metaEl) {
-            const act = form.elements.activity.selectedIndex > 0 ? form.elements.activity.options[form.elements.activity.selectedIndex].text : '';
-            const club = form.elements.club.selectedIndex > 0 ? form.elements.club.options[form.elements.club.selectedIndex].text : '';
-            metaEl.textContent = [form.elements.email.value.trim(), act, club].filter(Boolean).join(' · ');
-        }
+        const fullName = form.elements.full_name.value.trim() || '—';
+        const acts = getSelectedActivityLabels().join(', ');
+        const club = form.elements.club.selectedIndex > 0 ? form.elements.club.options[form.elements.club.selectedIndex].text : '';
+        const meta = [form.elements.email.value.trim(), acts || null, club].filter(Boolean).join(' · ');
+
+        form.querySelectorAll('[data-step-summary-name]').forEach((el) => { el.textContent = fullName; });
+        form.querySelectorAll('[data-step-summary-meta]').forEach((el) => { el.textContent = meta || '—'; });
     };
 
     const goToStep = (step, { focus = true, scroll = true } = {}) => {
@@ -494,11 +567,15 @@
                 item.removeAttribute('aria-current');
             }
         });
-        stepper?.classList.toggle('is-step-2', step === 2);
+        stepperLines.forEach((line) => {
+            const lineStep = Number(line.dataset.stepperLine);
+            line.classList.toggle('is-filled', step > lineStep);
+        });
+        stepper?.classList.toggle('is-step-2', step >= 2);
         if (stepAnnouncer) {
-            stepAnnouncer.textContent = step === 1 ? 'Step 1 of 2: Participant Information' : 'Step 2 of 2: Payment Information';
+            stepAnnouncer.textContent = STEP_LABELS[step] || '';
         }
-        if (step === 2) {
+        if (step >= 2) {
             updateStepSummary();
         }
         if (scroll && registerCard) {
@@ -508,7 +585,9 @@
             }
         }
         if (focus) {
-            const target = step === 1 ? form.elements.full_name : form.querySelector('[data-form-step="2"] .form-section__legend');
+            const target = step === 1
+                ? form.elements.full_name
+                : form.querySelector(`[data-form-step="${step}"] .form-section__legend`);
             window.setTimeout(() => {
                 if (target) {
                     if (!target.matches('input, select, textarea, button')) target.setAttribute('tabindex', '-1');
@@ -521,7 +600,7 @@
     /** Validates the given step's fields; returns the first invalid field name or null. */
     const validateStep = (step) => {
         let firstInvalid = null;
-        STEP_FIELDS[step].forEach((name) => {
+        (STEP_FIELDS[step] || []).forEach((name) => {
             touched.add(name);
             if (!validateField(name) && !firstInvalid) {
                 firstInvalid = name;
@@ -539,24 +618,38 @@
         form.elements[name]?.focus();
     };
 
-    const continueToPayment = () => {
-        const firstInvalid = validateStep(1);
-        if (firstInvalid) {
-            focusField(firstInvalid);
+    const advanceStep = () => {
+        if (currentStep === 1) {
+            const firstInvalid = validateStep(1);
+            if (firstInvalid) {
+                focusField(firstInvalid);
+                return;
+            }
+            goToStep(2);
             return;
         }
-        goToStep(2);
+        if (currentStep === 2) {
+            goToStep(3);
+        }
     };
 
-    form.querySelectorAll('[data-step-next]').forEach((btn) => btn.addEventListener('click', continueToPayment));
-    form.querySelectorAll('[data-step-back]').forEach((btn) => btn.addEventListener('click', () => goToStep(1)));
+    form.querySelectorAll('[data-step-next]').forEach((btn) => btn.addEventListener('click', advanceStep));
+    form.querySelectorAll('[data-step-skip]').forEach((btn) => btn.addEventListener('click', () => goToStep(3)));
+    form.querySelectorAll('[data-step-back]').forEach((btn) => btn.addEventListener('click', () => goToStep(Math.max(1, currentStep - 1))));
+    form.querySelectorAll('[data-step-goto]').forEach((btn) => btn.addEventListener('click', () => {
+        const targetStep = Number(btn.dataset.stepGoto) || 1;
+        goToStep(targetStep);
+    }));
+    form.querySelectorAll('[data-activity-checkbox]').forEach((cb) => cb.addEventListener('change', updateStepSummary));
 
-    /* Activity cards pre-select the matching activity in the form. */
+    /* Activity cards pre-select the matching activity checkbox in the form. */
     document.querySelectorAll('[data-select-activity]').forEach((link) => {
         link.addEventListener('click', () => {
-            form.elements.activity.value = link.dataset.selectActivity;
-            touched.add('activity');
-            validateField('activity');
+            const targetId = String(link.dataset.selectActivity || '');
+            const checkbox = form.querySelector(`[data-activity-checkbox][value="${CSS.escape(targetId)}"]`);
+            if (checkbox) {
+                checkbox.checked = true;
+            }
             if (currentStep !== 1) {
                 goToStep(1, { focus: false, scroll: false });
             }
@@ -601,22 +694,22 @@
             return;
         }
 
-        // Pressing Enter on Step 1 behaves like "Continue to Payment".
-        if (currentStep === 1) {
-            continueToPayment();
+        // Pressing Enter on Step 1 or Step 2 advances to the next step.
+        if (currentStep < 3) {
+            advanceStep();
             return;
         }
 
-        // Re-check Step 1 in case data was changed, then Step 2.
+        // Re-check Step 1 in case data was changed, then Step 3 (Payment).
         const invalidStep1 = validateStep(1);
         if (invalidStep1) {
             goToStep(1, { focus: false });
             focusField(invalidStep1);
             return;
         }
-        const invalidStep2 = validateStep(2);
-        if (invalidStep2) {
-            focusField(invalidStep2);
+        const invalidStep3 = validateStep(3);
+        if (invalidStep3) {
+            focusField(invalidStep3);
             return;
         }
 
@@ -646,23 +739,26 @@
 
             if (response.status === 422 && payload.errors) {
                 let firstErrorField = null;
-                let hasStep1Error = false;
+                let targetErrorStep = 3;
 
                 Object.entries(payload.errors).forEach(([field, messages]) => {
+                    const baseField = field.startsWith('activities') ? 'activities' : field;
                     const msg = Array.isArray(messages) ? messages[0] : String(messages);
-                    showServerFieldError(field, msg);
+                    showServerFieldError(baseField, msg);
                     if (!firstErrorField) {
-                        firstErrorField = field;
+                        firstErrorField = baseField;
                     }
-                    if (STEP_FIELDS[1].includes(field)) {
-                        hasStep1Error = true;
+                    if (STEP_FIELDS[1].includes(baseField)) {
+                        targetErrorStep = 1;
+                    } else if (baseField === 'activities' && targetErrorStep > 2) {
+                        targetErrorStep = 2;
                     }
                 });
 
                 resetSubmittingState();
 
-                if (hasStep1Error) {
-                    goToStep(1, { focus: false });
+                if (targetErrorStep !== currentStep) {
+                    goToStep(targetErrorStep, { focus: false });
                 }
                 if (firstErrorField) {
                     focusField(firstErrorField);
@@ -685,6 +781,7 @@
             resetSubmittingState();
 
             form.reset();
+            resetLocationDropdowns();
             clearProofFile(false);
             touched.clear();
             form.querySelectorAll('[data-field]').forEach((field) => field.classList.remove('is-valid', 'is-invalid'));
@@ -698,4 +795,16 @@
             focusField('payment_proof');
         }
     });
+
+    /* ---------- Mobile registration guide toggle ---------- */
+    const guideToggle = document.querySelector('[data-register-guide-toggle]');
+    const guidePanel = document.querySelector('[data-register-guide-panel]');
+
+    if (guideToggle && guidePanel) {
+        guideToggle.addEventListener('click', () => {
+            const isExpanded = guideToggle.getAttribute('aria-expanded') === 'true';
+            guideToggle.setAttribute('aria-expanded', String(!isExpanded));
+            guidePanel.classList.toggle('is-open', !isExpanded);
+        });
+    }
 })();

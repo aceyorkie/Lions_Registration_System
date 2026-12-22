@@ -27,7 +27,7 @@
         </div>
 
         <div class="footer__col">
-            <h2 class="footer__heading">Contact <span class="footer__muted">(placeholder)</span></h2>
+            <h2 class="footer__heading">Contact</h2>
             <ul class="footer__list footer__list--contact">
                 <li><x-icon name="mail" :size="16" /><a href="mailto:{{ $contact['email'] }}">{{ $contact['email'] }}</a></li>
                 <li><x-icon name="phone" :size="16" /><span>{{ $contact['phone'] }}</span></li>

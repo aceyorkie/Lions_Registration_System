@@ -3,11 +3,14 @@
 namespace App\Http\Controllers\Portal;
 
 use App\Enums\ClubStatus;
+use App\Enums\UserRole;
+use App\Enums\UserStatus;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Portal\StoreClubRequest;
 use App\Http\Requests\Portal\UpdateClubRequest;
 use App\Models\Club;
 use App\Models\Participant;
+use App\Models\User;
 use App\Services\PortalNotificationService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -23,6 +26,7 @@ class ClubController extends Controller
     public function index(Request $request): View
     {
         $isAdmin = $request->user()?->isAdmin() ?? false;
+        $canCreateClub = $request->user()?->isCouncil() ?? false;
         $clubs = Club::query()
             ->with(['participants' => fn ($query) => $query->with('activity')->latest('id')])
             ->orderBy('id')
@@ -37,10 +41,27 @@ class ClubController extends Controller
             return $club->toPortalArray($matched);
         })->values()->all();
 
+        $councilMembers = User::query()
+            ->where('role', UserRole::Council->value)
+            ->where('status', UserStatus::Active->value)
+            ->orderBy('name')
+            ->get(['id', 'name', 'email'])
+            ->map(fn (User $member): array => [
+                'id' => $member->id,
+                'name' => $member->name,
+                'email' => $member->email,
+            ])
+            ->values()
+            ->all();
+
         return view('portal.clubs', [
+            'canCreateClub' => $canCreateClub,
+            'councilMembers' => $councilMembers,
             'clubsPayload' => [
                 'clubs' => $formatted,
-                'storeUrl' => route('portal.clubs.store'),
+                'councilMembers' => $councilMembers,
+                'canCreate' => $canCreateClub,
+                'storeUrl' => $canCreateClub ? route('portal.clubs.store') : null,
             ],
         ]);
     }
@@ -61,14 +82,31 @@ class ClubController extends Controller
             'status' => ClubStatus::from($validated['status']),
         ]);
 
-        $notifications->notifyAdminsAndCouncil(
-            council: $club->council,
-            type: 'club_created',
-            title: "New club added: {$club->name}",
-            meta: 'Clubs · '.($club->council ?: 'District Directory'),
-            url: route('portal.clubs'),
-            includeAllCouncilsWhenNull: true,
-        );
+        $matchedMemberId = filled($club->council)
+            ? User::query()
+                ->where('role', UserRole::Council->value)
+                ->where('name', $club->council)
+                ->value('id')
+            : null;
+
+        if ($matchedMemberId !== null) {
+            $notifications->notifyAdminsAndUser(
+                userId: (int) $matchedMemberId,
+                type: 'club_created',
+                title: "New club added: {$club->name}",
+                meta: 'Clubs · '.$club->council,
+                url: route('portal.clubs'),
+            );
+        } else {
+            $notifications->notifyAdminsAndCouncil(
+                council: $club->council,
+                type: 'club_created',
+                title: "New club added: {$club->name}",
+                meta: 'Clubs · '.($club->council ?: 'District Directory'),
+                url: route('portal.clubs'),
+                includeAllCouncilsWhenNull: true,
+            );
+        }
 
         return response()->json([
             'message' => "{$club->name} created and synced to public club options.",

@@ -9,6 +9,7 @@ use App\Http\Controllers\Portal\ClubController;
 use App\Http\Controllers\Portal\NotificationController;
 use App\Http\Controllers\Portal\ParticipantController;
 use App\Http\Controllers\Portal\ReportController;
+use App\Http\Controllers\Portal\SettingsController;
 use App\Http\Controllers\Portal\TicketController;
 use App\Http\Controllers\PublicTicketPaymentController;
 use Illuminate\Http\Request;
@@ -19,9 +20,9 @@ Route::post('/register', [ParticipantRegistrationController::class, 'store'])->n
 Route::get('/registration-qr/{participant}', [ParticipantRegistrationController::class, 'qrImage'])
     ->middleware('signed')
     ->name('registration.qr');
-Route::get('/ticket-payment/{reference}', [PublicTicketPaymentController::class, 'show'])->name('ticket.payment');
-Route::get('/ticket-payment/{reference}/pdf', [PublicTicketPaymentController::class, 'downloadPdf'])->name('ticket.payment.pdf');
-Route::post('/ticket-payment/{reference}', [PublicTicketPaymentController::class, 'submitProof'])->name('ticket.payment.submit');
+Route::get('/payment-qr-image', [SettingsController::class, 'paymentQrImage'])->name('payment.qr-image');
+Route::get('/ticket-allocation-payment/{reference}', [PublicTicketPaymentController::class, 'showAllocation'])->name('ticket.allocation.payment');
+Route::post('/ticket-allocation-payment/{reference}', [PublicTicketPaymentController::class, 'submitAllocationProof'])->name('ticket.allocation.payment.submit');
 
 Route::prefix('portal')->name('portal.')->group(function () {
     Route::middleware('guest')->group(function () {
@@ -40,24 +41,23 @@ Route::prefix('portal')->name('portal.')->group(function () {
             Route::patch('/notifications/{notification}/read', [NotificationController::class, 'markRead'])->name('notifications.read');
             Route::post('/notifications/mark-all-read', [NotificationController::class, 'markAllRead'])->name('notifications.mark-all-read');
             Route::get('/clubs', [ClubController::class, 'index'])->name('clubs');
-            Route::post('/clubs', [ClubController::class, 'store'])->name('clubs.store');
             Route::put('/clubs/{club}', [ClubController::class, 'update'])->name('clubs.update');
             Route::patch('/clubs/{club}/status', [ClubController::class, 'toggleStatus'])->name('clubs.status');
             Route::delete('/clubs/{club}', [ClubController::class, 'destroy'])->name('clubs.destroy');
             Route::get('/tickets', [TicketController::class, 'index'])->name('tickets');
-            Route::post('/tickets/assignments', [TicketController::class, 'storeAssignment'])->name('tickets.assignments.store');
-            Route::post('/tickets/assignments/{assignment}/approve', [TicketController::class, 'approvePayment'])->name('tickets.assignments.approve');
-            Route::post('/tickets/assignments/{assignment}/reject', [TicketController::class, 'rejectPayment'])->name('tickets.assignments.reject');
-            Route::post('/tickets/assignments/{assignment}/physical-distributions', [TicketController::class, 'storePhysicalDistribution'])->name('tickets.assignments.physical');
-            Route::post('/tickets/assignments/{assignment}/resend-email', [TicketController::class, 'resendEmail'])->name('tickets.assignments.resend-email');
-            Route::post('/tickets/assignments/{assignment}/cancel', [TicketController::class, 'cancelAssignment'])->name('tickets.assignments.cancel');
-            Route::get('/tickets/assignments/{assignment}/proof', [TicketController::class, 'paymentProof'])->name('tickets.assignments.proof');
+            Route::get('/tickets/council-allocations/{allocation}/proof', [TicketController::class, 'allocationProof'])->name('tickets.allocations.proof');
+        });
+
+        Route::middleware('role:council')->group(function () {
+            Route::post('/clubs', [ClubController::class, 'store'])->name('clubs.store');
         });
 
         Route::middleware('role:admin')->group(function () {
             Route::post('/tickets/council-allocations', [TicketController::class, 'storeAllocation'])->name('tickets.allocations.store');
-            Route::patch('/tickets/council-allocations/{allocation}/approval', [TicketController::class, 'toggleAllocationApproval'])->name('tickets.allocations.approval');
+            Route::post('/tickets/council-allocations/{allocation}/approve', [TicketController::class, 'approveAllocationPayment'])->name('tickets.allocations.approve');
+            Route::post('/tickets/council-allocations/{allocation}/reject', [TicketController::class, 'rejectAllocationPayment'])->name('tickets.allocations.reject');
             Route::get('/scanner', [AttendanceScannerController::class, 'index'])->name('scanner');
+            Route::get('/scanner/main-venue', [AttendanceScannerController::class, 'mainVenue'])->name('scanner.main-venue');
             Route::post('/scanner/verify', [AttendanceScannerController::class, 'verify'])->name('scanner.verify');
             Route::post('/scanner/check-in', [AttendanceScannerController::class, 'checkIn'])->name('scanner.check-in');
             Route::get('/participants', [ParticipantController::class, 'index'])->name('participants');
@@ -73,7 +73,17 @@ Route::prefix('portal')->name('portal.')->group(function () {
             Route::delete('/activities/{activity}', [ActivityController::class, 'destroy'])->name('activities.destroy');
             Route::get('/activities/{activity}/attendance', [ActivityController::class, 'attendance'])->name('activities.attendance');
             Route::get('/reports', [ReportController::class, 'index'])->name('reports');
-            Route::view('/settings', 'portal.settings')->name('settings');
+            Route::get('/settings', [SettingsController::class, 'index'])->name('settings');
+            Route::post('/settings/users', [SettingsController::class, 'storeUser'])->name('settings.users.store');
+            Route::put('/settings/users/{user}', [SettingsController::class, 'updateUser'])->name('settings.users.update');
+            Route::patch('/settings/users/{user}/status', [SettingsController::class, 'toggleUserStatus'])->name('settings.users.status');
+            Route::put('/settings/pricing', [SettingsController::class, 'updatePricing'])->name('settings.pricing.update');
+            Route::put('/settings/legal', [SettingsController::class, 'updateLegal'])->name('settings.legal.update');
+            Route::put('/settings/event-details', [SettingsController::class, 'updateEventDetails'])->name('settings.event.update');
+            Route::post('/settings/bank-accounts', [SettingsController::class, 'storeBankAccount'])->name('settings.bank-accounts.store');
+            Route::put('/settings/bank-accounts/{bankAccount}', [SettingsController::class, 'updateBankAccount'])->name('settings.bank-accounts.update');
+            Route::delete('/settings/bank-accounts/{bankAccount}', [SettingsController::class, 'destroyBankAccount'])->name('settings.bank-accounts.destroy');
+            Route::post('/settings/payment-qr', [SettingsController::class, 'uploadPaymentQr'])->name('settings.payment-qr.upload');
         });
     });
 });

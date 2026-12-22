@@ -13,6 +13,7 @@ use App\Models\Club;
 use App\Models\Participant;
 use App\Services\PortalNotificationService;
 use App\Services\QrCodeGenerator;
+use App\Support\PhilippineLocations;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -46,7 +47,7 @@ class ParticipantController extends Controller
     private function renderParticipantsPage(string $mode): View
     {
         $participants = Participant::query()
-            ->with(['activity', 'club'])
+            ->with(['activities', 'activity', 'club'])
             ->latest('id')
             ->get()
             ->map(fn (Participant $participant): array => $participant->toPortalArray())
@@ -98,7 +99,7 @@ class ParticipantController extends Controller
 
         if ($targetStatus === PaymentStatus::Approved) {
             if ($participant->payment_status === PaymentStatus::Approved && filled($participant->qr_token)) {
-                $participant->loadMissing(['activity', 'club']);
+                $participant->loadMissing(['activities', 'activity', 'club']);
 
                 return response()->json([
                     'message' => 'Payment is already approved. Existing QR code preserved.',
@@ -116,11 +117,11 @@ class ParticipantController extends Controller
                 $participant->save();
             });
 
-            $participant->load(['activity', 'club']);
+            $participant->load(['activities', 'activity', 'club']);
 
             // Only after the database transaction commits, send the confirmation email.
             $delivered = $this->deliverConfirmationEmail($participant, $qrGenerator);
-            $participant->refresh()->load(['activity', 'club']);
+            $participant->refresh()->load(['activities', 'activity', 'club']);
 
             $notifications->notifyAdmins(
                 type: 'payment_approved',
@@ -146,7 +147,7 @@ class ParticipantController extends Controller
             $participant->save();
         });
 
-        $participant->refresh()->load(['activity', 'club']);
+        $participant->refresh()->load(['activities', 'activity', 'club']);
 
         if ($targetStatus === PaymentStatus::Rejected) {
             $notifications->notifyAdmins(
@@ -177,9 +178,9 @@ class ParticipantController extends Controller
             ], Response::HTTP_UNPROCESSABLE_ENTITY);
         }
 
-        $participant->load(['activity', 'club']);
+        $participant->load(['activities', 'activity', 'club']);
         $delivered = $this->deliverConfirmationEmail($participant, $qrGenerator, isResend: true);
-        $participant->refresh()->load(['activity', 'club']);
+        $participant->refresh()->load(['activities', 'activity', 'club']);
 
         return response()->json([
             'message' => $delivered
@@ -197,17 +198,46 @@ class ParticipantController extends Controller
     {
         $validated = $request->validated();
 
+        $region = filled($validated['region'] ?? null) ? trim((string) $validated['region']) : $participant->region;
+        $province = filled($validated['province'] ?? null) ? trim((string) $validated['province']) : $participant->province;
+        $city = filled($validated['city'] ?? null) ? trim((string) $validated['city']) : $participant->city;
+        $barangay = array_key_exists('barangay', $validated)
+            ? (filled($validated['barangay']) ? trim((string) $validated['barangay']) : null)
+            : $participant->barangay;
+
+        $address = filled($validated['address'] ?? null)
+            ? trim((string) $validated['address'])
+            : ($region && $province && $city
+                ? PhilippineLocations::formatFullAddress($barangay, $city, $province, $region)
+                : $participant->address);
+
+        $activityIds = null;
+        if (array_key_exists('activities', $validated)) {
+            $activityIds = array_values(array_unique(array_map('intval', $validated['activities'] ?? [])));
+        }
+
         $participant->update([
             'full_name' => trim($validated['full_name']),
             'email' => Str::lower(trim($validated['email'])),
-            'address' => trim($validated['address']),
-            'activity_id' => (int) $validated['activity'],
+            'mobile_number' => array_key_exists('mobile_number', $validated)
+                ? (filled($validated['mobile_number']) ? trim((string) $validated['mobile_number']) : null)
+                : $participant->mobile_number,
+            'address' => $address,
+            'region' => $region,
+            'province' => $province,
+            'city' => $city,
+            'barangay' => $barangay,
+            'activity_id' => $activityIds !== null ? ($activityIds[0] ?? null) : $participant->activity_id,
             'club_id' => (int) $validated['club'],
         ]);
 
+        if ($activityIds !== null) {
+            $participant->activities()->sync($activityIds);
+        }
+
         return response()->json([
             'message' => 'Participant details updated.',
-            'participant' => $participant->refresh()->load(['activity', 'club'])->toPortalArray(),
+            'participant' => $participant->refresh()->load(['activities', 'activity', 'club'])->toPortalArray(),
         ]);
     }
 
