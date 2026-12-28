@@ -123,35 +123,6 @@
                         <x-icon name="arrow-right" :size="18" />
                     </button>
                 </form>
-
-                @if (app()->isLocal())
-                    {{-- Development sample accounts helper (strictly outside the login form — no role dropdown) --}}
-                    <div class="auth-demo">
-                        <div class="auth-demo__head">
-                            <x-icon name="info" :size="15" />
-                            <span>Sample Accounts (Development Only)</span>
-                        </div>
-                        <p class="auth-demo__hint">Click an account to fill credentials. Role and access are verified on the server.</p>
-                        <div class="auth-demo__grid">
-                            <button type="button" class="auth-demo__card" data-fill-demo="admin" data-demo-email="admin@lionsclub.org" data-demo-password="password123">
-                                <div class="auth-demo__top">
-                                    <span class="p-badge p-badge--blue">Admin</span>
-                                    <span class="auth-demo__tag">Full Access</span>
-                                </div>
-                                <strong>admin@lionsclub.org</strong>
-                                <span>Password: <code>password123</code></span>
-                            </button>
-                            <button type="button" class="auth-demo__card" data-fill-demo="council" data-demo-email="council.a@lionsclub.org" data-demo-password="password123">
-                                <div class="auth-demo__top">
-                                    <span class="p-badge p-badge--yellow">Council</span>
-                                    <span class="auth-demo__tag">Clubs &amp; Tickets</span>
-                                </div>
-                                <strong>council.a@lionsclub.org</strong>
-                                <span>Password: <code>password123</code></span>
-                            </button>
-                        </div>
-                    </div>
-                @endif
             </div>
         </section>
     </main>
