@@ -76,7 +76,7 @@
                     </div>
                     <div class="p-field">
                         <label for="act-schedule" class="p-label">Scheduled Date &amp; Time</label>
-                        <input id="act-schedule" name="schedule" type="text" class="p-input" placeholder="e.g. 2026-12-12 · 08:00 AM – 12:00 PM">
+                        <input id="act-schedule" name="schedule" type="text" class="p-input" placeholder="e.g. 2026-12-12 · 08:00 AM – 12:00 PM (leave blank for TBA)">
                     </div>
                 </div>
                 <div class="p-field">

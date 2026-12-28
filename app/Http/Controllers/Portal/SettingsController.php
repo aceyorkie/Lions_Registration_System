@@ -14,6 +14,7 @@ use App\Http\Requests\Portal\UpdatePricingSettingsRequest;
 use App\Http\Requests\Portal\UploadPaymentQrRequest;
 use App\Models\PaymentBankAccount;
 use App\Models\User;
+use App\Services\EmailReminderService;
 use App\Services\SiteSettingsService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -29,6 +30,7 @@ class SettingsController extends Controller
 {
     public function __construct(
         private readonly SiteSettingsService $settings,
+        private readonly EmailReminderService $reminderService,
     ) {}
 
     /**
@@ -208,6 +210,7 @@ class SettingsController extends Controller
     public function updateEventDetails(UpdateEventDetailsSettingsRequest $request): JsonResponse
     {
         $validated = $request->validated();
+        $previous = $this->settings->eventDetails();
 
         $this->settings->setMany([
             'event_name' => trim((string) $validated['event_name']),
@@ -219,14 +222,24 @@ class SettingsController extends Controller
             'event_date' => trim((string) $validated['event_date']),
             'event_time' => trim((string) $validated['event_time']),
             'event_venue' => trim((string) $validated['event_venue']),
+            'event_starts_at' => filled($validated['event_starts_at'] ?? null) ? trim((string) $validated['event_starts_at']) : null,
             'contact_email' => trim((string) ($validated['contact_email'] ?? '')),
             'contact_phone' => trim((string) ($validated['contact_phone'] ?? '')),
             'contact_address' => trim((string) ($validated['contact_address'] ?? '')),
         ]);
 
+        $updated = $this->settings->eventDetails();
+        $reminderSummary = $this->reminderService->dispatchMainEventScheduleChange($previous, $updated);
+
+        $message = 'Event details updated and synced to the landing page.';
+        if ($reminderSummary['queued'] > 0) {
+            $message .= " Automated event update queued for {$reminderSummary['queued']} participant(s).";
+        }
+
         return response()->json([
-            'message' => 'Event details updated and synced to the landing page.',
-            'eventDetails' => $this->settings->eventDetails(),
+            'message' => $message,
+            'eventDetails' => $updated,
+            'reminderSummary' => $reminderSummary,
         ]);
     }
 

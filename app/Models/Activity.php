@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Enums\ActivityStatus;
+use Carbon\Carbon;
 use Database\Factories\ActivityFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Builder;
@@ -18,6 +19,7 @@ use Illuminate\Support\Str;
     'name',
     'venue',
     'schedule',
+    'starts_at',
     'icon',
     'description',
     'availability',
@@ -37,6 +39,7 @@ class Activity extends Model
     {
         return [
             'status' => ActivityStatus::class,
+            'starts_at' => 'datetime',
         ];
     }
 
@@ -70,6 +73,85 @@ class Activity extends Model
     public function isActive(): bool
     {
         return $this->status === ActivityStatus::Active;
+    }
+
+    /**
+     * Determine whether this activity's date/time schedule is still TBA.
+     */
+    public function isScheduleTba(): bool
+    {
+        if ($this->starts_at !== null) {
+            return false;
+        }
+
+        $schedule = trim((string) ($this->schedule ?? ''));
+
+        return $schedule === ''
+            || preg_match('/^(tba|tbd|to be announced|schedule tba)$/i', $schedule) === 1;
+    }
+
+    /**
+     * Parse a free-form schedule string (e.g. "2026-12-12 · 08:00 AM – 12:00 PM")
+     * into a Carbon start timestamp, or null if TBA / unparseable.
+     */
+    public static function parseScheduleStartsAt(?string $schedule): ?Carbon
+    {
+        $normalized = trim((string) ($schedule ?? ''));
+        if ($normalized === '' || preg_match('/^(tba|tbd|to be announced|schedule tba)$/i', $normalized) === 1) {
+            return null;
+        }
+
+        // Split "Date · Start – End" or "Date | Start - End"
+        $segments = preg_split('/\s*[·|]\s*/u', $normalized) ?: [];
+        $datePart = trim((string) ($segments[0] ?? ''));
+        $timeRange = trim((string) ($segments[1] ?? ''));
+
+        if ($timeRange !== '') {
+            $timeParts = preg_split('/\s*(?:–|—|-|to)\s*/iu', $timeRange) ?: [];
+            $startTime = trim((string) ($timeParts[0] ?? ''));
+
+            if ($datePart !== '' && $startTime !== '') {
+                try {
+                    return Carbon::parse($datePart.' '.$startTime);
+                } catch (\Throwable) {
+                    // Fall through
+                }
+            }
+        }
+
+        try {
+            return Carbon::parse($datePart !== '' ? $datePart : $normalized);
+        } catch (\Throwable) {
+            return null;
+        }
+    }
+
+    /**
+     * Resolve the start timestamp from explicit starts_at or parsed schedule text.
+     */
+    public function resolvedStartsAt(): ?Carbon
+    {
+        if ($this->starts_at !== null) {
+            return Carbon::instance($this->starts_at);
+        }
+
+        return self::parseScheduleStartsAt($this->schedule);
+    }
+
+    /**
+     * Human-readable schedule label for emails and UI.
+     */
+    public function displaySchedule(): string
+    {
+        if (filled($this->schedule)) {
+            return trim((string) $this->schedule);
+        }
+
+        if ($this->starts_at !== null) {
+            return $this->starts_at->format('F j, Y · g:i A');
+        }
+
+        return 'Schedule TBA';
     }
 
     /**
@@ -128,6 +210,8 @@ class Activity extends Model
             'name' => $this->name,
             'venue' => $this->venue,
             'schedule' => $this->schedule ?? '',
+            'startsAt' => $this->starts_at?->format('Y-m-d\TH:i') ?? '',
+            'isTba' => $this->isScheduleTba(),
             'icon' => $this->icon ?: 'sparkles',
             'description' => $this->description,
             'availability' => $this->availability,

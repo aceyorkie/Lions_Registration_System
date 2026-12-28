@@ -27,6 +27,7 @@ class UpdateEventDetailsSettingsRequest extends FormRequest
             'event_date' => ['required', 'string', 'max:160'],
             'event_time' => ['required', 'string', 'max:160'],
             'event_venue' => ['required', 'string', 'max:255'],
+            'event_starts_at' => ['nullable', 'date'],
             'contact_email' => ['nullable', 'email:rfc', 'max:255'],
             'contact_phone' => ['nullable', 'string', 'max:80'],
             'contact_address' => ['nullable', 'string', 'max:255'],

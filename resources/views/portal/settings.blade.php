@@ -292,6 +292,7 @@
                                 <input id="set-event-venue" name="event_venue" type="text" maxlength="255" class="p-input" placeholder="e.g. Grand Convention Hall, Manila" required>
                             </div>
                         </div>
+                        <p class="p-muted" style="margin:10px 0 0;font-size:12px;">Automated Main Event reminders use Event Date and Event Time directly. Enter "To be announced" while TBA.</p>
                     </section>
 
                     {{-- Section 3: Organizer Contact Information --}}

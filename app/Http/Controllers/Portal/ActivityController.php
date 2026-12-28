@@ -9,6 +9,7 @@ use App\Http\Requests\Portal\UpdateActivityRequest;
 use App\Models\Activity;
 use App\Models\Attendance;
 use App\Models\Participant;
+use App\Services\EmailReminderService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
@@ -17,6 +18,10 @@ use Symfony\Component\HttpFoundation\Response;
 
 class ActivityController extends Controller
 {
+    public function __construct(
+        private readonly EmailReminderService $reminderService,
+    ) {}
+
     /**
      * Display the Admin Activities Management page backed by the database.
      */
@@ -58,12 +63,18 @@ class ActivityController extends Controller
     {
         $validated = $request->validated();
 
+        $schedule = filled($validated['schedule'] ?? null) ? trim((string) $validated['schedule']) : null;
+        $startsAt = filled($validated['starts_at'] ?? null)
+            ? $validated['starts_at']
+            : Activity::parseScheduleStartsAt($schedule);
+
         $activity = Activity::query()->create([
             'code' => Activity::generateCode(),
             'slug' => Activity::generateUniqueSlug($validated['name']),
             'name' => trim($validated['name']),
             'venue' => trim($validated['venue']),
-            'schedule' => filled($validated['schedule'] ?? null) ? trim((string) $validated['schedule']) : null,
+            'schedule' => $schedule,
+            'starts_at' => $startsAt,
             'icon' => 'sparkles',
             'description' => trim($validated['description']),
             'availability' => $validated['availability'],
@@ -83,18 +94,40 @@ class ActivityController extends Controller
     {
         $validated = $request->validated();
 
+        $previousSnapshot = [
+            'schedule' => $activity->displaySchedule(),
+            'venue' => trim((string) $activity->venue),
+            'is_tba' => $activity->isScheduleTba(),
+        ];
+
+        $schedule = filled($validated['schedule'] ?? null) ? trim((string) $validated['schedule']) : null;
+        $startsAt = filled($validated['starts_at'] ?? null)
+            ? $validated['starts_at']
+            : Activity::parseScheduleStartsAt($schedule);
+
         $activity->update([
             'name' => trim($validated['name']),
             'venue' => trim($validated['venue']),
-            'schedule' => filled($validated['schedule'] ?? null) ? trim((string) $validated['schedule']) : null,
+            'schedule' => $schedule,
+            'starts_at' => $startsAt,
             'description' => trim($validated['description']),
             'availability' => $validated['availability'],
             'status' => ActivityStatus::from($validated['status']),
         ]);
 
+        $activity->refresh();
+
+        $reminderSummary = $this->reminderService->dispatchActivityScheduleChange($activity, $previousSnapshot);
+
+        $message = "{$activity->name} updated.";
+        if ($reminderSummary['queued'] > 0) {
+            $message .= " Automated schedule update queued for {$reminderSummary['queued']} participant(s).";
+        }
+
         return response()->json([
-            'message' => "{$activity->name} updated.",
-            'activity' => $activity->refresh()->toPortalArray($this->participantsFor($activity)),
+            'message' => $message,
+            'activity' => $activity->toPortalArray($this->participantsFor($activity)),
+            'reminderSummary' => $reminderSummary,
         ]);
     }
 

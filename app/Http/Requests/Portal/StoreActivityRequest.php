@@ -28,6 +28,7 @@ class StoreActivityRequest extends FormRequest
             'name' => ['required', 'string', 'min:2', 'max:255'],
             'venue' => ['required', 'string', 'min:2', 'max:255'],
             'schedule' => ['nullable', 'string', 'max:255'],
+            'starts_at' => ['nullable', 'date'],
             'description' => ['required', 'string', 'min:5', 'max:2000'],
             'availability' => ['required', 'string', Rule::in(['Open', 'Limited Slots', 'Closed'])],
             'status' => ['required', 'string', Rule::enum(ActivityStatus::class)],

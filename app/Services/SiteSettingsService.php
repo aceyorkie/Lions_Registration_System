@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Models\PaymentBankAccount;
 use App\Models\SiteSetting;
+use Carbon\Carbon;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Storage;
@@ -116,6 +117,9 @@ class SiteSettingsService
      *     date: string,
      *     venue: string,
      *     time: string,
+     *     startsAt: string,
+     *     isScheduleTba: bool,
+     *     displaySchedule: string,
      *     contactEmail: string,
      *     contactPhone: string,
      *     contactAddress: string
@@ -125,6 +129,10 @@ class SiteSettingsService
     {
         $raw = $this->raw();
         $defaults = $this->defaultDetailsMap();
+        $date = $this->stringOrDefault($raw, 'event_date', $defaults['Date']);
+        $time = $this->stringOrDefault($raw, 'event_time', $defaults['Time']);
+        $startsAt = $this->resolveMainEventStartsAt($raw, $date, $time);
+        $isTba = $this->isScheduleValueTba($date, $startsAt);
 
         return [
             'name' => $this->stringOrDefault($raw, 'event_name', (string) config('event.name', 'Lions Club Event')),
@@ -133,13 +141,125 @@ class SiteSettingsService
             'headlineHighlight' => $this->stringOrDefault($raw, 'event_headline_highlight', (string) config('event.headline.highlight', '')),
             'headlineAfter' => $this->stringOrDefault($raw, 'event_headline_after', (string) config('event.headline.after', '')),
             'intro' => $this->stringOrDefault($raw, 'event_intro', (string) config('event.intro', '')),
-            'date' => $this->stringOrDefault($raw, 'event_date', $defaults['Date']),
+            'date' => $date,
             'venue' => $this->stringOrDefault($raw, 'event_venue', $defaults['Venue']),
-            'time' => $this->stringOrDefault($raw, 'event_time', $defaults['Time']),
+            'time' => $time,
+            'startsAt' => $startsAt?->format('Y-m-d\TH:i') ?? '',
+            'isScheduleTba' => $isTba,
+            'displaySchedule' => $this->formatMainEventSchedule($date, $time, $startsAt),
             'contactEmail' => $this->stringOrDefault($raw, 'contact_email', (string) config('event.contact.email', 'contact@example.com')),
             'contactPhone' => $this->stringOrDefault($raw, 'contact_phone', (string) config('event.contact.phone', '')),
             'contactAddress' => $this->stringOrDefault($raw, 'contact_address', (string) config('event.contact.address', '')),
         ];
+    }
+
+    /**
+     * Resolve the Main Event start timestamp from Settings > Event Details.
+     * Prefers explicit `event_starts_at`; falls back to parsing `event_date` (+ `event_time`) when not TBA.
+     */
+    public function mainEventStartsAt(): ?Carbon
+    {
+        $raw = $this->raw();
+        $defaults = $this->defaultDetailsMap();
+        $date = trim($this->stringOrDefault($raw, 'event_date', $defaults['Date']));
+        $time = trim($this->stringOrDefault($raw, 'event_time', $defaults['Time']));
+
+        return $this->resolveMainEventStartsAt($raw, $date, $time);
+    }
+
+    /**
+     * @param  array<string, string|null>  $raw
+     */
+    private function resolveMainEventStartsAt(array $raw, string $date, string $time): ?Carbon
+    {
+        $explicit = $this->parseDateTime($raw['event_starts_at'] ?? null);
+        if ($explicit !== null) {
+            return $explicit;
+        }
+
+        if ($this->isScheduleValueTba($date, null)) {
+            return null;
+        }
+
+        $startTimePart = '';
+        if ($time !== '' && ! $this->isScheduleValueTba($time, null)) {
+            $parts = preg_split('/\s*(?:–|—|-|to)\s*/i', $time);
+            $startTimePart = trim((string) ($parts[0] ?? ''));
+        }
+
+        if ($startTimePart !== '') {
+            $combined = $this->parseDateTime($date.' '.$startTimePart);
+            if ($combined !== null) {
+                return $combined;
+            }
+        }
+
+        return $this->parseDateTime($date);
+    }
+
+    /**
+     * Determine whether the Main Event schedule in Settings > Event Details is still TBA.
+     */
+    public function isMainEventScheduleTba(): bool
+    {
+        $details = $this->eventDetails();
+
+        return $details['isScheduleTba'];
+    }
+
+    /**
+     * Human-readable Main Event schedule label for emails and UI.
+     */
+    public function mainEventDisplaySchedule(): string
+    {
+        $details = $this->eventDetails();
+
+        return $details['displaySchedule'];
+    }
+
+    private function parseDateTime(mixed $value): ?Carbon
+    {
+        if (! is_string($value) || trim($value) === '') {
+            return null;
+        }
+
+        try {
+            return Carbon::parse(trim($value));
+        } catch (Throwable) {
+            return null;
+        }
+    }
+
+    private function isScheduleValueTba(string $label, ?Carbon $startsAt): bool
+    {
+        if ($startsAt !== null) {
+            return false;
+        }
+
+        $normalized = trim($label);
+
+        return $normalized === ''
+            || preg_match('/^(tba|tbd|to be announced|schedule tba|date tba)$/i', $normalized) === 1;
+    }
+
+    private function formatMainEventSchedule(string $date, string $time, ?Carbon $startsAt): string
+    {
+        $dateTba = $this->isScheduleValueTba($date, null);
+        $timeTba = $this->isScheduleValueTba($time, null);
+
+        if (! $dateTba && ! $timeTba) {
+            return trim($date).' · '.trim($time);
+        }
+
+        if (! $dateTba) {
+            return trim($date);
+        }
+
+        if ($startsAt !== null) {
+            return $startsAt->format('F j, Y · g:i A');
+        }
+
+        return 'To be announced';
     }
 
     /**
