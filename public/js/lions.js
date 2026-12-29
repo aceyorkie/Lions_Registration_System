@@ -519,9 +519,9 @@
 
     /* ---------- Three-step flow: Details → Activities (Optional) → Payment ---------- */
     const STEP_FIELDS = {
-        1: ['full_name', 'mobile_number', 'email', 'region', 'province', 'city', 'barangay', 'club'],
+        1: ['full_name', 'mobile_number', 'email', 'region', 'province', 'city', 'barangay', 'club', 'terms'],
         2: [],
-        3: ['payment_proof', 'terms'],
+        3: ['payment_proof'],
     };
     const STEP_LABELS = {
         1: 'Step 1 of 3: Participant Information',

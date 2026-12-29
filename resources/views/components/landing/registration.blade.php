@@ -224,6 +224,23 @@
                     </div>
                 </fieldset>
 
+                {{-- Confirmation --}}
+                <fieldset class="form-section form-section--confirm">
+                    <legend class="form-section__legend">
+                        <span class="form-section__num"><x-icon name="check" :size="12" /></span>
+                        Confirmation
+                    </legend>
+
+                    <div class="form-section__body">
+                        <x-form.checkbox name="terms">
+                            I agree to the
+                            <button type="button" class="link-button" data-open-dialog="terms-dialog">Registration Terms</button>
+                            and
+                            <button type="button" class="link-button" data-open-dialog="terms-dialog">Privacy Policy</button>.
+                        </x-form.checkbox>
+                    </div>
+                </fieldset>
+
                 <div class="form-step__actions">
                     <x-button type="button" size="lg" variant="primary" icon="arrow-right" class="form__submit" data-step-next>
                         Continue to Activities
@@ -501,34 +518,17 @@
                     </div>
                 </fieldset>
 
-                {{-- Confirmation --}}
-                <fieldset class="form-section form-section--confirm">
-                    <legend class="form-section__legend">
-                        <span class="form-section__num"><x-icon name="check" :size="12" /></span>
-                        Confirmation
-                    </legend>
+                <div class="form-step__actions form-step__actions--split">
+                    <button type="button" class="btn btn--ghost btn--lg form-step__back" data-step-back>
+                        <x-icon name="arrow-left" :size="16" />
+                        <span class="btn__label">Back to Activities</span>
+                    </button>
+                    <x-button type="submit" size="lg" variant="accent" icon="arrow-right" class="form__submit" data-submit-button>
+                        Submit Registration
+                    </x-button>
+                </div>
 
-                    <div class="form-section__body">
-                        <x-form.checkbox name="terms">
-                            I agree to the
-                            <button type="button" class="link-button" data-open-dialog="terms-dialog">Registration Terms</button>
-                            and
-                            <button type="button" class="link-button" data-open-dialog="terms-dialog">Privacy Policy</button>.
-                        </x-form.checkbox>
-
-                        <div class="form-step__actions form-step__actions--split">
-                            <button type="button" class="btn btn--ghost btn--lg form-step__back" data-step-back>
-                                <x-icon name="arrow-left" :size="16" />
-                                <span class="btn__label">Back to Activities</span>
-                            </button>
-                            <x-button type="submit" size="lg" variant="accent" icon="arrow-right" class="form__submit" data-submit-button>
-                                Submit Registration
-                            </x-button>
-                        </div>
-
-                        <p class="form__footnote">Your information and uploaded receipt will be reviewed manually by Lions Club organizers.</p>
-                    </div>
-                </fieldset>
+                <p class="form__footnote">Your information and uploaded receipt will be reviewed manually by Lions Club organizers.</p>
                 </div>
             </form>
         </div>
