@@ -119,4 +119,17 @@ return [
         'name' => env('MAIL_FROM_NAME', env('APP_NAME', 'Laravel')),
     ],
 
+    /*
+    |--------------------------------------------------------------------------
+    | Optional Public Email Logo URL
+    |--------------------------------------------------------------------------
+    |
+    | When set to a publicly reachable HTTPS URL (such as a CDN or hosted site
+    | asset), email templates will use this logo URL directly instead of local
+    | embedding or deriving a URL from APP_URL.
+    |
+    */
+
+    'logo_url' => env('MAIL_LOGO_URL'),
+
 ];

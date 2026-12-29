@@ -120,7 +120,6 @@
                                     <th>Email Address</th>
                                     <th>Selected Activity</th>
                                     <th>Club</th>
-                                    <th>Payment Proof</th>
                                     <th>Submission Date</th>
                                     <th>Payment Status</th>
                                     <th>Actions</th>

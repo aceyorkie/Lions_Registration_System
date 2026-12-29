@@ -22,17 +22,15 @@
     $reference = data_get($participant ?? [], 'reference', 'LC-2026-001');
     $qrToken = data_get($participant ?? [], 'qr_token', 'LCQR-0000-0000-0000');
 
-    $usePublicUrls = config('mail.default') === 'brevo';
-    $logoPath = public_path('images/lions-logo.png');
-    $logoSrc = (! $usePublicUrls && isset($message) && is_file($logoPath))
-        ? $message->embed($logoPath)
-        : asset('images/lions-logo.png');
-
-    $resolvedQrSrc = ($usePublicUrls && ! empty($qrPublicUrl))
-        ? $qrPublicUrl
-        : ((isset($message) && ! empty($qrPngBinary))
-            ? $message->embedData($qrPngBinary, $reference.'-qr-inline.png', 'image/png')
-            : ($qrImageSrc ?? ''));
+    $mailMessage = isset($message) && $message instanceof \Illuminate\Mail\Message ? $message : null;
+    $logoSrc = \App\Support\EmailMedia::logoSrc($mailMessage);
+    $resolvedQrSrc = \App\Support\EmailMedia::qrSrc(
+        message: $mailMessage,
+        qrPngBinary: $qrPngBinary ?? null,
+        qrPublicUrl: $qrPublicUrl ?? null,
+        reference: (string) $reference,
+        fallbackDataUri: $qrImageSrc ?? null,
+    );
 @endphp
 <!DOCTYPE html>
 <html lang="en">

@@ -22,7 +22,6 @@
                 <li><a href="#highlights">Highlights</a></li>
                 <li><a href="#activities">Activities</a></li>
                 <li><a href="#register">Register</a></li>
-                <li><a href="{{ route('portal.login') }}">Staff Portal</a></li>
             </ul>
         </div>
 

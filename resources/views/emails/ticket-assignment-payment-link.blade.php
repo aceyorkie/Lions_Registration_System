@@ -11,9 +11,8 @@
     $totalAmount = data_get($assignment ?? [], 'totalAmount', '₱100,000');
     $paymentDeadline = data_get($assignment ?? [], 'paymentDeadline');
     $paymentUrl = data_get($assignment ?? [], 'paymentUrl', url('/ticket-payment/sample'));
-    $usePublicUrls = config('mail.default') === 'brevo';
-    $logoPath = public_path('images/lions-logo.png');
-    $logoSrc = (! $usePublicUrls && isset($message) && is_file($logoPath)) ? $message->embed($logoPath) : asset('images/lions-logo.png');
+    $mailMessage = isset($message) && $message instanceof \Illuminate\Mail\Message ? $message : null;
+    $logoSrc = \App\Support\EmailMedia::logoSrc($mailMessage);
 @endphp
 <!DOCTYPE html>
 <html lang="en">

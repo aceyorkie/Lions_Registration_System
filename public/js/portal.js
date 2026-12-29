@@ -12,6 +12,7 @@
     const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
     const esc = Store.escapeHtml;
     const fmt = Store.formatNumber;
+    const portalPath = (path) => `${document.body?.dataset?.portalPrefix || ''}${path}`;
 
     /* ======================================================================
        REUSABLE TABLE PAGINATION HELPER
@@ -287,8 +288,8 @@
             unreadCount: 0,
             pendingPaymentsCount: 0,
             endpoints: {
-                index: '/portal/notifications',
-                markAllRead: '/portal/notifications/mark-all-read',
+                index: portalPath('/notifications'),
+                markAllRead: portalPath('/notifications/mark-all-read'),
             },
         };
         let isLoadingNotifs = false;
@@ -365,7 +366,7 @@
         };
 
         const fetchNotifications = async () => {
-            const url = notifState.endpoints?.index || '/portal/notifications';
+            const url = notifState.endpoints?.index || portalPath('/notifications');
             if (isLoadingNotifs) return;
             isLoadingNotifs = true;
             try {
@@ -402,7 +403,7 @@
         const markReadBtn = $('[data-notif-mark-read]');
         if (markReadBtn) {
             markReadBtn.addEventListener('click', async () => {
-                const url = notifState.endpoints?.markAllRead || '/portal/notifications/mark-all-read';
+                const url = notifState.endpoints?.markAllRead || portalPath('/notifications/mark-all-read');
                 try {
                     const response = await fetch(url, {
                         method: 'POST',
@@ -703,8 +704,8 @@
             activities: Array.isArray(serverPayload?.activities) ? serverPayload.activities : [],
             attendanceRecords: Array.isArray(serverPayload?.attendanceRecords) ? serverPayload.attendanceRecords : [],
             endpoints: serverPayload?.endpoints || {
-                verify: '/portal/scanner/verify',
-                checkIn: '/portal/scanner/check-in',
+                verify: portalPath('/scanner/verify'),
+                checkIn: portalPath('/scanner/check-in'),
             },
         };
         const csrfToken = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '';
@@ -2013,9 +2014,7 @@
                 verificationPager.render(verificationRows, (slice) => {
                     verificationTbody.innerHTML = slice.length
                         ? slice.map((p) => {
-                            const proofFile = p.payment?.receiptFile || 'receipt.png';
                             const submittedAt = p.payment?.submittedAt || p.registeredAt;
-                            const isPending = p.paymentStatus === 'Pending';
                             return `
                                 <tr>
                                     <td><span class="p-table__id">${esc(p.id)}</span></td>
@@ -2023,29 +2022,19 @@
                                     <td><span class="p-table__sub" style="margin-top:0; font-size:13px;">${esc(p.email)}</span></td>
                                     <td>${esc(p.activityName || actMap[p.activityId] || p.activityId)}</td>
                                     <td>${esc(p.clubName || clubMap[p.clubId] || p.clubId)}</td>
-                                    <td>
-                                        <button type="button" class="p-link-btn" data-quick-proof="${esc(p.id)}">${esc(proofFile)}</button>
-                                    </td>
                                     <td style="white-space:nowrap;">${esc(submittedAt)}</td>
                                     <td>${Store.statusBadge(p.paymentStatus)}</td>
                                     <td>
                                         <div class="p-table__actions">
-                                            <button type="button" class="p-btn p-btn--ghost p-btn--sm" data-quick-proof="${esc(p.id)}">View Proof</button>
-                                            ${isPending ? `<button type="button" class="p-btn p-btn--success p-btn--sm" data-inline-payment-action="Approved" data-participant-id="${esc(p.id)}">Approve</button>` : ''}
-                                            ${isPending ? `<button type="button" class="p-btn p-btn--danger-soft p-btn--sm" data-inline-payment-action="Rejected" data-participant-id="${esc(p.id)}">Reject</button>` : ''}
                                             <button type="button" class="p-btn p-btn--ghost p-btn--sm" data-review-participant="${esc(p.id)}">Review</button>
                                         </div>
                                     </td>
                                 </tr>
                             `;
                         }).join('')
-                        : '<tr><td colspan="9" class="p-table__empty">No pending payments awaiting verification.</td></tr>';
+                        : '<tr><td colspan="8" class="p-table__empty">No pending payments awaiting verification.</td></tr>';
 
-                    $$('[data-quick-proof]', verificationTbody).forEach((btn) => btn.addEventListener('click', () => openProofViewer(btn.dataset.quickProof)));
                     $$('[data-review-participant]', verificationTbody).forEach((btn) => btn.addEventListener('click', () => openReview(btn.dataset.reviewParticipant)));
-                    $$('[data-inline-payment-action]', verificationTbody).forEach((btn) => {
-                        btn.addEventListener('click', () => submitPaymentDecision(btn.dataset.participantId, btn.dataset.inlinePaymentAction, { fromModal: false }));
-                    });
                 });
             }
         };
@@ -2503,7 +2492,7 @@
         const state = serverPayload
             ? {
                 activities: Array.isArray(serverPayload.activities) ? serverPayload.activities : [],
-                storeUrl: serverPayload.storeUrl || '/portal/activities',
+                storeUrl: serverPayload.storeUrl || portalPath('/activities'),
             }
             : null;
         const csrfToken = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '';
@@ -2577,7 +2566,7 @@
             openMenuBtn = triggerBtn;
             triggerBtn.setAttribute('aria-expanded', 'true');
 
-            const attendanceUrl = item.endpoints?.attendance || `/portal/activities/${encodeURIComponent(item.id)}/attendance`;
+            const attendanceUrl = item.endpoints?.attendance || portalPath(`/activities/${encodeURIComponent(item.id)}/attendance`);
             menuEl.innerHTML = `
                 <a href="${attendanceUrl}" class="act-dropdown__item" role="menuitem">
                     <svg class="icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><polyline points="16 11 18 13 22 9"/></svg>
@@ -2748,7 +2737,7 @@
             const form = e.target;
             const id = form.elements.id.value;
             const existing = id ? findActivity(id) : null;
-            const url = existing?.endpoints?.update || state?.storeUrl || '/portal/activities';
+            const url = existing?.endpoints?.update || state?.storeUrl || portalPath('/activities');
             const method = existing ? 'PUT' : 'POST';
 
             const submitBtn = form.querySelector('button[type="submit"]');
@@ -3360,7 +3349,7 @@
                 clubs: [],
                 participants: [],
                 tickets: { totalPool: 30000, pricePerTicket: 100, councilRanges: [], individualAssignments: [] },
-                refreshUrl: '/portal/reports',
+                refreshUrl: portalPath('/reports'),
             };
         };
 
@@ -3525,7 +3514,7 @@
         };
 
         const refreshReports = async () => {
-            const url = state?.refreshUrl || '/portal/reports';
+            const url = state?.refreshUrl || portalPath('/reports');
             if (isRefreshing) return;
             isRefreshing = true;
             try {
@@ -3884,7 +3873,9 @@
                 .filter((r) => r.paymentStatus === 'Paid')
                 .reduce((s, r) => s + Number(r.quantity || (r.endNumber - r.startNumber + 1)), 0);
             const unpaidQty = Math.max(0, allocatedQty - paidQty);
-            const availableQty = Math.max(0, totalPool - allocatedQty);
+            const availableQty = typeof data.tickets.remainingTickets === 'number'
+                ? Math.max(0, data.tickets.remainingTickets)
+                : Math.max(0, totalPool - allocatedQty);
 
             setKpi('adm_tkt_total', fmt(totalPool));
             setKpi('adm_tkt_available', fmt(availableQty));
@@ -4106,20 +4097,75 @@
             }
         });
 
-        // Allocate to Council Member modal
+        // Allocate to Council Member modal (strictly sequential allocation)
+        const getNextSequentialInfo = () => {
+            const data = loadTicketsData();
+            const totalPool = Number(data.tickets.maxNumber || data.tickets.totalPool || 30000);
+            const allAllocations = data.tickets.councilRanges || [];
+            const derivedNext = allAllocations.reduce((max, r) => Math.max(max, Number(r.endNumber || 0)), 0) + 1;
+            const nextStart = Number(data.tickets.nextAvailableNumber || derivedNext);
+            const remaining = typeof data.tickets.remainingTickets === 'number'
+                ? Math.max(0, data.tickets.remainingTickets)
+                : Math.max(0, totalPool - nextStart + 1);
+            return { totalPool, nextStart, remaining };
+        };
+
         const updateCouncilCalc = () => {
-            const s = parseInt($('#ccl-start')?.value || '', 10);
-            const e = parseInt($('#ccl-end')?.value || '', 10);
-            if (!Number.isNaN(s) && !Number.isNaN(e) && s >= 1 && e <= 30000 && e >= s) {
-                $('#ccl-calc-qty').textContent = fmt(e - s + 1);
-                $('#ccl-calc-range').textContent = Store.formatTicketRange(s, e);
+            const { totalPool, nextStart, remaining } = getNextSequentialInfo();
+            const startInput = $('#ccl-start');
+            const endInput = $('#ccl-end');
+            const qtyInput = $('#ccl-quantity');
+            const remainingHelp = $('#ccl-remaining-help');
+            const submitBtn = $('#allocate-council-form button[type="submit"]');
+
+            if (startInput) {
+                startInput.value = remaining > 0 ? Store.formatTicketNo(nextStart) : 'Pool Exhausted';
+            }
+
+            if (qtyInput) {
+                qtyInput.max = String(Math.max(1, remaining));
+                qtyInput.disabled = remaining <= 0;
+            }
+
+            if (submitBtn) {
+                submitBtn.disabled = remaining <= 0;
+            }
+
+            if (remainingHelp) {
+                remainingHelp.textContent = remaining > 0
+                    ? `Next sequential ticket starts at ${Store.formatTicketNo(nextStart)} · ${fmt(remaining)} tickets remaining.`
+                    : `All ${fmt(totalPool)} tickets (${Store.formatTicketRange(1, totalPool)}) have been allocated.`;
+            }
+
+            const qty = parseInt(qtyInput?.value || '', 10);
+            if (remaining > 0 && !Number.isNaN(qty) && qty >= 1 && qty <= remaining) {
+                const end = nextStart + qty - 1;
+                if (endInput) endInput.value = Store.formatTicketNo(end);
+                $('#ccl-calc-qty').textContent = fmt(qty);
+                $('#ccl-calc-range').textContent = Store.formatTicketRange(nextStart, end);
             } else {
+                if (endInput) endInput.value = '—';
                 $('#ccl-calc-qty').textContent = '0';
                 $('#ccl-calc-range').textContent = '—';
             }
         };
-        $('#ccl-start')?.addEventListener('input', updateCouncilCalc);
-        $('#ccl-end')?.addEventListener('input', updateCouncilCalc);
+
+        const refreshTicketsFromServer = async () => {
+            const indexUrl = serverTickets?.endpoints?.index;
+            if (!indexUrl) return;
+            try {
+                const { ok, payload } = await ticketApi(indexUrl, 'GET');
+                if (ok && payload?.tickets) {
+                    serverTickets = payload.tickets;
+                    render();
+                    updateCouncilCalc();
+                }
+            } catch {
+                // Keep cached payload if background sync fails
+            }
+        };
+
+        $('#ccl-quantity')?.addEventListener('input', updateCouncilCalc);
 
         $('#btn-open-allocate-council')?.addEventListener('click', () => {
             const form = $('#allocate-council-form');
@@ -4137,24 +4183,30 @@
             $('#ccl-error').hidden = true;
             updateCouncilCalc();
             openDialog($('#allocate-council-dialog'));
+            refreshTicketsFromServer();
         });
 
         $('#allocate-council-form')?.addEventListener('submit', async (e) => {
             e.preventDefault();
             const form = e.target;
             const councilUserId = parseInt(form.elements.councilUserId?.value || '', 10);
-            const start = parseInt(form.elements.startNumber.value, 10);
-            const end = parseInt(form.elements.endNumber.value, 10);
+            const quantity = parseInt(form.elements.quantity?.value || '', 10);
             const notes = form.elements.notes.value.trim();
             const err = $('#ccl-error');
+            const { nextStart, remaining } = getNextSequentialInfo();
 
             if (Number.isNaN(councilUserId) || councilUserId <= 0) {
                 err.textContent = 'Please select a Council Member.';
                 err.hidden = false;
                 return;
             }
-            if (Number.isNaN(start) || Number.isNaN(end) || start < 1 || end > 30000 || start > end) {
-                err.textContent = 'Enter a valid ticket range between 000001 and 030000 (start ≤ end).';
+            if (remaining <= 0) {
+                err.textContent = 'All tickets in the pool have already been allocated.';
+                err.hidden = false;
+                return;
+            }
+            if (Number.isNaN(quantity) || quantity < 1 || quantity > remaining) {
+                err.textContent = `Enter a valid ticket quantity between 1 and ${fmt(remaining)} (starting at ${Store.formatTicketNo(nextStart)}).`;
                 err.hidden = false;
                 return;
             }
@@ -4166,11 +4218,10 @@
             try {
                 const pricePerTicket = parseFloat(form.elements.pricePerTicket?.value || '100') || 100;
                 const paymentDeadline = (form.elements.paymentDeadline?.value || '').trim() || null;
-                const url = serverTickets?.endpoints?.storeAllocation || '/portal/tickets/council-allocations';
+                const url = serverTickets?.endpoints?.storeAllocation || portalPath('/tickets/council-allocations');
                 const { ok, payload } = await ticketApi(url, 'POST', {
                     council_user_id: councilUserId,
-                    start_number: start,
-                    end_number: end,
+                    quantity,
                     price_per_ticket: pricePerTicket,
                     payment_deadline: paymentDeadline,
                     notes,
@@ -4179,6 +4230,7 @@
                 if (!ok) {
                     err.textContent = firstTicketError(payload, 'Unable to allocate ticket range.');
                     err.hidden = false;
+                    await refreshTicketsFromServer();
                     return;
                 }
 
@@ -4190,7 +4242,7 @@
                 err.textContent = 'Network error while saving ticket allocation.';
                 err.hidden = false;
             } finally {
-                if (submitBtn) submitBtn.disabled = false;
+                if (submitBtn) submitBtn.disabled = getNextSequentialInfo().remaining <= 0;
             }
         });
 

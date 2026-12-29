@@ -89,6 +89,48 @@ class BrevoApiTransport extends AbstractTransport
         }
 
         $html = $email->getHtmlBody();
+        $attachments = [];
+        $seenAttachmentNames = [];
+
+        foreach ($email->getAttachments() as $attachment) {
+            $filename = $attachment->getFilename() ?: 'attachment';
+
+            if ($attachment->getDisposition() === 'inline') {
+                if (! is_string($html) || $html === '' || ! $attachment->hasContentId()) {
+                    continue;
+                }
+
+                $cidReference = 'cid:'.$attachment->getContentId();
+                if (! str_contains($html, $cidReference)) {
+                    continue;
+                }
+
+                $html = str_replace($cidReference, 'cid:'.$filename, $html);
+
+                if (isset($seenAttachmentNames[$filename])) {
+                    continue;
+                }
+
+                $seenAttachmentNames[$filename] = true;
+                $attachments[] = [
+                    'name' => $filename,
+                    'content' => base64_encode($attachment->getBody()),
+                ];
+
+                continue;
+            }
+
+            if (isset($seenAttachmentNames[$filename])) {
+                continue;
+            }
+
+            $seenAttachmentNames[$filename] = true;
+            $attachments[] = [
+                'name' => $filename,
+                'content' => base64_encode($attachment->getBody()),
+            ];
+        }
+
         if (is_string($html) && $html !== '') {
             $payload['htmlContent'] = $html;
         }
@@ -96,19 +138,6 @@ class BrevoApiTransport extends AbstractTransport
         $text = $email->getTextBody();
         if (is_string($text) && $text !== '') {
             $payload['textContent'] = $text;
-        }
-
-        $attachments = [];
-        foreach ($email->getAttachments() as $attachment) {
-            // Skip inline CID parts — Brevo HTTP API uses regular attachments + public HTTPS image URLs
-            if ($attachment->getDisposition() === 'inline') {
-                continue;
-            }
-
-            $attachments[] = [
-                'name' => $attachment->getFilename() ?: 'attachment',
-                'content' => base64_encode($attachment->getBody()),
-            ];
         }
 
         if ($attachments !== []) {

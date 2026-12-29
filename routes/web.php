@@ -15,27 +15,38 @@ use App\Http\Controllers\PublicTicketPaymentController;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
 
-Route::get('/', [LandingController::class, 'index'])->name('home');
-Route::post('/register', [ParticipantRegistrationController::class, 'store'])->name('registration.store');
-Route::get('/registration-qr/{participant}', [ParticipantRegistrationController::class, 'qrImage'])
-    ->middleware('signed')
-    ->name('registration.qr');
-Route::get('/payment-qr-image', [SettingsController::class, 'paymentQrImage'])->name('payment.qr-image');
-Route::get('/ticket-allocation-payment/{reference}', [PublicTicketPaymentController::class, 'showAllocation'])->name('ticket.allocation.payment');
-Route::post('/ticket-allocation-payment/{reference}', [PublicTicketPaymentController::class, 'submitAllocationProof'])->name('ticket.allocation.payment.submit');
+$portalDomain = config('portal.domain');
+$publicDomain = config('portal.public_domain')
+    ?: (filled($portalDomain) ? parse_url((string) config('app.url'), PHP_URL_HOST) : null);
+$portalPrefix = trim((string) config('portal.prefix', ''), '/');
 
-Route::prefix('portal')->name('portal.')->group(function () {
-    Route::middleware('guest')->group(function () {
+if (blank($portalDomain) && $portalPrefix === '') {
+    $portalPrefix = 'portal';
+}
+
+$registerPublicRoutes = static function (): void {
+    Route::get('/', [LandingController::class, 'index'])->name('home');
+    Route::post('/register', [ParticipantRegistrationController::class, 'store'])->name('registration.store');
+    Route::get('/registration-qr/{participant}', [ParticipantRegistrationController::class, 'qrImage'])
+        ->middleware('signed')
+        ->name('registration.qr');
+    Route::get('/payment-qr-image', [SettingsController::class, 'paymentQrImage'])->name('payment.qr-image');
+    Route::get('/ticket-allocation-payment/{reference}', [PublicTicketPaymentController::class, 'showAllocation'])->name('ticket.allocation.payment');
+    Route::post('/ticket-allocation-payment/{reference}', [PublicTicketPaymentController::class, 'submitAllocationProof'])->name('ticket.allocation.payment.submit');
+};
+
+$registerPortalRoutes = static function (): void {
+    Route::middleware('guest')->group(function (): void {
         Route::get('/login', [AuthenticatedSessionController::class, 'create'])->name('login');
         Route::post('/login', [AuthenticatedSessionController::class, 'store'])
             ->middleware('throttle:portal-login')
             ->name('login.store');
     });
 
-    Route::middleware(['auth', 'active'])->group(function () {
+    Route::middleware(['auth', 'active'])->group(function (): void {
         Route::post('/logout', [AuthenticatedSessionController::class, 'destroy'])->name('logout');
 
-        Route::middleware('role:admin,council')->group(function () {
+        Route::middleware('role:admin,council')->group(function (): void {
             Route::get('/', fn (Request $request) => redirect()->to($request->user()->dashboardRoute()))->name('dashboard');
             Route::get('/notifications', [NotificationController::class, 'index'])->name('notifications.index');
             Route::patch('/notifications/{notification}/read', [NotificationController::class, 'markRead'])->name('notifications.read');
@@ -48,11 +59,11 @@ Route::prefix('portal')->name('portal.')->group(function () {
             Route::get('/tickets/council-allocations/{allocation}/proof', [TicketController::class, 'allocationProof'])->name('tickets.allocations.proof');
         });
 
-        Route::middleware('role:council')->group(function () {
+        Route::middleware('role:council')->group(function (): void {
             Route::post('/clubs', [ClubController::class, 'store'])->name('clubs.store');
         });
 
-        Route::middleware('role:admin')->group(function () {
+        Route::middleware('role:admin')->group(function (): void {
             Route::post('/tickets/council-allocations', [TicketController::class, 'storeAllocation'])->name('tickets.allocations.store');
             Route::post('/tickets/council-allocations/{allocation}/approve', [TicketController::class, 'approveAllocationPayment'])->name('tickets.allocations.approve');
             Route::post('/tickets/council-allocations/{allocation}/reject', [TicketController::class, 'rejectAllocationPayment'])->name('tickets.allocations.reject');
@@ -86,4 +97,32 @@ Route::prefix('portal')->name('portal.')->group(function () {
             Route::post('/settings/payment-qr', [SettingsController::class, 'uploadPaymentQr'])->name('settings.payment-qr.upload');
         });
     });
-});
+};
+
+$portalGroup = Route::middleware('portal.noindex')->name('portal.');
+
+if (filled($portalDomain)) {
+    $portalGroup = $portalGroup->domain($portalDomain);
+}
+
+if ($portalPrefix !== '') {
+    $portalGroup = $portalGroup->prefix($portalPrefix);
+}
+
+$portalGroup->group($registerPortalRoutes);
+
+if (filled($portalDomain) && filled($publicDomain)) {
+    Route::domain($publicDomain)->group($registerPublicRoutes);
+
+    if (app()->environment('local') && $publicDomain === 'localhost') {
+        Route::domain('127.0.0.1')->any('/{any?}', function (Request $request) {
+            $port = $request->getPort();
+            $portSuffix = ($port && ! in_array($port, [80, 443], true)) ? ':'.$port : '';
+            $target = $request->getScheme().'://localhost'.$portSuffix.$request->getRequestUri();
+
+            return redirect()->away($target);
+        })->where('any', '.*');
+    }
+} else {
+    $registerPublicRoutes();
+}

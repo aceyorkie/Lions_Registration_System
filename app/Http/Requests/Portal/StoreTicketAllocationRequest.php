@@ -30,8 +30,9 @@ class StoreTicketAllocationRequest extends FormRequest
             ],
             'council' => ['nullable', 'string', 'min:2', 'max:120', 'required_without:council_user_id'],
             'council_email' => ['nullable', 'string', 'email', 'max:255'],
-            'start_number' => ['required', 'integer', 'min:1', 'max:'.$max],
-            'end_number' => ['required', 'integer', 'gte:start_number', 'max:'.$max],
+            'quantity' => ['nullable', 'integer', 'min:1', 'max:'.$max, 'required_without:end_number'],
+            'start_number' => ['nullable', 'integer', 'min:1', 'max:'.$max],
+            'end_number' => ['nullable', 'integer', 'min:1', 'max:'.$max, 'required_without:quantity'],
             'price_per_ticket' => ['nullable', 'numeric', 'min:1', 'max:1000000'],
             'payment_deadline' => ['nullable', 'date'],
             'notes' => ['nullable', 'string', 'max:500'],
@@ -46,6 +47,9 @@ class StoreTicketAllocationRequest extends FormRequest
         return [
             'council_user_id.required_without' => 'Please select a Council Member.',
             'council_user_id.exists' => 'Selected Council Member was not found.',
+            'quantity.required_without' => 'Please enter the number of tickets to allocate.',
+            'quantity.min' => 'Ticket quantity must be at least 1.',
+            'quantity.max' => 'Ticket quantity exceeds the available ticket pool.',
         ];
     }
 }

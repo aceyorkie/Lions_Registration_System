@@ -4,11 +4,8 @@
     $eventName = $eventDetails['name'] ?? config('event.name', 'Lions Club Event');
     $contactEmail = $eventDetails['contactEmail'] ?? config('event.contact.email', 'contact@example.com');
 
-    $usePublicUrls = config('mail.default') === 'brevo';
-    $logoPath = public_path('images/lions-logo.png');
-    $logoSrc = (! $usePublicUrls && isset($message) && is_file($logoPath))
-        ? $message->embed($logoPath)
-        : asset('images/lions-logo.png');
+    $mailMessage = isset($message) && $message instanceof \Illuminate\Mail\Message ? $message : null;
+    $logoSrc = \App\Support\EmailMedia::logoSrc($mailMessage);
 
     $isMainEvent = $scope === \App\Enums\ReminderScope::MainEvent;
     $badgeLabel = $scope->label().' · '.$reminderType->label();

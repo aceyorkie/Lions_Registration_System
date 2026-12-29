@@ -3,6 +3,7 @@
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="robots" content="noindex, nofollow">
     <meta name="theme-color" content="#00338D">
     <title>Staff Portal Sign In · {{ config('event.name') }}</title>
     <link rel="icon" type="image/png" href="{{ asset('images/lions-logo.png') }}">
@@ -12,13 +13,6 @@
 </head>
 <body class="auth-body" data-page="login">
     <main class="auth-shell">
-        <div class="auth-topbar">
-            <a href="{{ route('home') }}" class="auth-back">
-                <x-icon name="arrow-left" :size="16" />
-                Back to Event Website
-            </a>
-        </div>
-
         <section class="auth-grid" aria-labelledby="login-heading">
             {{-- Left brand panel matching the clean blue visual aesthetic --}}
             <aside class="auth-brand-panel" aria-hidden="true">

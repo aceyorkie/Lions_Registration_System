@@ -1471,6 +1471,22 @@ html[data-portal-role="council"] .role-dot {
     box-shadow: 0 0 0 3px rgba(30, 99, 214, 0.12);
 }
 
+.p-input--readonly,
+.p-input[readonly] {
+    background: var(--surface);
+    color: var(--ink-muted);
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    font-weight: 700;
+    cursor: not-allowed;
+}
+
+.p-input--readonly:focus,
+.p-input[readonly]:focus {
+    border-color: var(--border);
+    background: var(--surface);
+    box-shadow: none;
+}
+
 .p-form {
     display: grid;
     gap: 16px;

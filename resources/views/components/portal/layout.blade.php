@@ -32,6 +32,7 @@
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="robots" content="noindex, nofollow">
     <meta name="csrf-token" content="{{ csrf_token() }}">
     <meta name="theme-color" content="#00338D">
     <title>{{ $title }} · Lions Club Management Portal</title>
@@ -58,6 +59,7 @@
     data-login-url="{{ route('portal.login') }}"
     data-dashboard-url="{{ $portalUser?->dashboardRoute() ?? route('portal.clubs') }}"
     data-home-url="{{ route('home') }}"
+    data-portal-prefix="{{ config('portal.prefix') ? '/'.config('portal.prefix') : '' }}"
 >
     <a href="#portal-main" class="p-skip-link">Skip to content</a>
 

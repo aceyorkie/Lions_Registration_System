@@ -143,9 +143,21 @@ class TicketAllocation extends Model
         return $candidate;
     }
 
+    public static function formatNumber(int $number): string
+    {
+        return sprintf('%06d', $number);
+    }
+
     public static function formatRange(int $start, int $end): string
     {
-        return sprintf('%06d–%06d', $start, $end);
+        return sprintf('%s–%s', self::formatNumber($start), self::formatNumber($end));
+    }
+
+    public static function nextAvailableNumber(): int
+    {
+        $lastEnd = self::query()->max('end_number');
+
+        return ((int) ($lastEnd ?? 0)) + 1;
     }
 
     public function formattedRange(): string

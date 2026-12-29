@@ -11,13 +11,13 @@ class PortalTest extends TestCase
 {
     use RefreshDatabase;
 
-    public function test_landing_page_includes_subtle_staff_portal_entry_link(): void
+    public function test_landing_page_does_not_expose_staff_portal_entry_links(): void
     {
         $response = $this->get(route('home'));
 
         $response->assertOk()
-            ->assertSee('Staff Portal')
-            ->assertSee(route('portal.login'), false);
+            ->assertDontSee('Staff Portal')
+            ->assertDontSee(route('portal.login'), false);
     }
 
     public function test_centralized_login_page_renders_without_role_dropdown(): void
@@ -30,7 +30,7 @@ class PortalTest extends TestCase
             ->assertSee('name="password"', false)
             ->assertSee('Remember me')
             ->assertSee('Forgot Password?')
-            ->assertSee('Back to Event Website')
+            ->assertDontSee('Back to Event Website')
             ->assertDontSee('<select', false);
     }
 
@@ -141,7 +141,10 @@ class PortalTest extends TestCase
             ->assertSee('Payment Verification')
             ->assertSee('id="part-panel-verification"', false)
             ->assertDontSee('id="part-panel-approved"', false)
-            ->assertSee('Payment Proof');
+            ->assertDontSee('<th>Payment Proof</th>', false)
+            ->assertSee('Submission Date')
+            ->assertSee('Payment Status')
+            ->assertSee('Actions');
     }
 
     public function test_confirmation_email_blade_template_renders_required_details(): void

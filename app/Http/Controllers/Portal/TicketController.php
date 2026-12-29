@@ -11,8 +11,10 @@ use App\Models\TicketAllocation;
 use App\Models\TicketHistory;
 use App\Models\User;
 use App\Services\PortalNotificationService;
+use Illuminate\Contracts\Cache\LockTimeoutException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
@@ -37,15 +39,23 @@ class TicketController extends Controller
     /**
      * Display the Ticket Management module backed by the database.
      */
-    public function index(Request $request): View
+    public function index(Request $request): View|JsonResponse
     {
+        $payload = $this->buildTicketsPayload($request->user());
+
+        if ($request->expectsJson()) {
+            return response()->json([
+                'tickets' => $payload,
+            ]);
+        }
+
         return view('portal.tickets', [
-            'ticketsPayload' => $this->buildTicketsPayload($request->user()),
+            'ticketsPayload' => $payload,
         ]);
     }
 
     /**
-     * Allocate a non-overlapping ticket number range to a Council Member (Admin only).
+     * Allocate the next sequential ticket number range to a Council Member (Admin only).
      */
     public function storeAllocation(StoreTicketAllocationRequest $request): JsonResponse
     {
@@ -69,12 +79,12 @@ class TicketController extends Controller
         $council = filled($validated['council_user_id'] ?? null)
             ? ($councilMember?->name ?? '')
             : trim((string) ($validated['council'] ?? $councilMember?->name ?? ''));
-        $start = (int) $validated['start_number'];
-        $end = (int) $validated['end_number'];
-        $quantity = $end - $start + 1;
+        $maxPool = (int) config('event.tickets.max_number', self::TOTAL_POOL);
+        $requestedQuantity = isset($validated['quantity']) ? (int) $validated['quantity'] : null;
+        $requestedStart = isset($validated['start_number']) ? (int) $validated['start_number'] : null;
+        $requestedEnd = isset($validated['end_number']) ? (int) $validated['end_number'] : null;
         $defaultPrice = (float) config('event.tickets.default_price', self::DEFAULT_PRICE);
         $price = isset($validated['price_per_ticket']) ? (float) $validated['price_per_ticket'] : $defaultPrice;
-        $totalAmount = $quantity * $price;
         $paymentDeadline = filled($validated['payment_deadline'] ?? null) ? trim((string) $validated['payment_deadline']) : null;
         $notes = filled($validated['notes'] ?? null) ? trim((string) $validated['notes']) : null;
         $user = $request->user();
@@ -85,68 +95,171 @@ class TicketController extends Controller
                 ? Str::lower(trim((string) $validated['council_email']))
                 : null);
 
-        $allocation = DB::transaction(function () use ($councilMember, $council, $councilEmail, $start, $end, $quantity, $price, $totalAmount, $paymentDeadline, $notes, $user, $actorLabel): TicketAllocation {
-            $overlappingAllocation = TicketAllocation::query()
-                ->where('start_number', '<=', $end)
-                ->where('end_number', '>=', $start)
-                ->lockForUpdate()
-                ->first();
+        try {
+            $allocation = Cache::lock('ticket_allocations:sequential', 10)->block(5, function () use (
+                $councilMember,
+                $council,
+                $councilEmail,
+                $maxPool,
+                $requestedQuantity,
+                $requestedStart,
+                $requestedEnd,
+                $price,
+                $paymentDeadline,
+                $notes,
+                $user,
+                $actorLabel,
+            ): TicketAllocation {
+                return DB::transaction(function () use (
+                    $councilMember,
+                    $council,
+                    $councilEmail,
+                    $maxPool,
+                    $requestedQuantity,
+                    $requestedStart,
+                    $requestedEnd,
+                    $price,
+                    $paymentDeadline,
+                    $notes,
+                    $user,
+                    $actorLabel,
+                ): TicketAllocation {
+                    $latestAllocation = TicketAllocation::query()
+                        ->orderByDesc('end_number')
+                        ->lockForUpdate()
+                        ->first();
 
-            if ($overlappingAllocation) {
-                $range = TicketAllocation::formatRange($overlappingAllocation->start_number, $overlappingAllocation->end_number);
-                throw ValidationException::withMessages([
-                    'start_number' => "Range overlaps with {$overlappingAllocation->council} ({$range}).",
-                ]);
-            }
+                    $start = ($latestAllocation?->end_number ?? 0) + 1;
 
-            $allocation = TicketAllocation::query()->create([
-                'allocation_code' => TicketAllocation::generateCode(),
-                'payment_token' => TicketAllocation::generatePaymentToken(),
-                'council_user_id' => $councilMember?->id,
-                'council' => $council,
-                'council_email' => $councilEmail,
-                'start_number' => $start,
-                'end_number' => $end,
-                'quantity' => $quantity,
-                'price_per_ticket' => $price,
-                'total_amount' => $totalAmount,
-                'payment_deadline' => $paymentDeadline,
-                'payment_status' => 'Unpaid',
-                'can_approve_payments' => false,
-                'allocated_by' => $user->id,
-                'allocated_by_name' => $actorLabel,
-                'notes' => $notes ?: "Allocated to {$council}",
+                    if ($start > $maxPool) {
+                        throw ValidationException::withMessages([
+                            'quantity' => sprintf(
+                                'All tickets in the %s pool have already been allocated.',
+                                TicketAllocation::formatRange(1, $maxPool),
+                            ),
+                        ]);
+                    }
+
+                    if ($requestedStart !== null && $requestedStart !== $start) {
+                        throw ValidationException::withMessages([
+                            'start_number' => sprintf(
+                                'Ticket numbers must be allocated sequentially. The next available starting ticket number is %s.',
+                                TicketAllocation::formatNumber($start),
+                            ),
+                        ]);
+                    }
+
+                    if ($requestedQuantity !== null) {
+                        $quantity = $requestedQuantity;
+                        $end = $start + $quantity - 1;
+
+                        if ($requestedEnd !== null && $requestedEnd !== $end) {
+                            throw ValidationException::withMessages([
+                                'end_number' => sprintf(
+                                    'Ending ticket number must be %s for %s sequential tickets starting at %s.',
+                                    TicketAllocation::formatNumber($end),
+                                    number_format($quantity),
+                                    TicketAllocation::formatNumber($start),
+                                ),
+                            ]);
+                        }
+                    } else {
+                        $end = (int) $requestedEnd;
+
+                        if ($end < $start) {
+                            throw ValidationException::withMessages([
+                                'end_number' => sprintf(
+                                    'Ending ticket number must be at least %s.',
+                                    TicketAllocation::formatNumber($start),
+                                ),
+                            ]);
+                        }
+
+                        $quantity = $end - $start + 1;
+                    }
+
+                    if ($end > $maxPool) {
+                        $remaining = max(0, $maxPool - $start + 1);
+                        throw ValidationException::withMessages([
+                            'quantity' => sprintf(
+                                'Only %s tickets remain available starting from %s (max %s).',
+                                number_format($remaining),
+                                TicketAllocation::formatNumber($start),
+                                TicketAllocation::formatNumber($maxPool),
+                            ),
+                        ]);
+                    }
+
+                    $overlappingAllocation = TicketAllocation::query()
+                        ->where('start_number', '<=', $end)
+                        ->where('end_number', '>=', $start)
+                        ->lockForUpdate()
+                        ->first();
+
+                    if ($overlappingAllocation) {
+                        $range = TicketAllocation::formatRange($overlappingAllocation->start_number, $overlappingAllocation->end_number);
+                        throw ValidationException::withMessages([
+                            'start_number' => "Range overlaps with {$overlappingAllocation->council} ({$range}).",
+                        ]);
+                    }
+
+                    $totalAmount = $quantity * $price;
+
+                    $allocation = TicketAllocation::query()->create([
+                        'allocation_code' => TicketAllocation::generateCode(),
+                        'payment_token' => TicketAllocation::generatePaymentToken(),
+                        'council_user_id' => $councilMember?->id,
+                        'council' => $council,
+                        'council_email' => $councilEmail,
+                        'start_number' => $start,
+                        'end_number' => $end,
+                        'quantity' => $quantity,
+                        'price_per_ticket' => $price,
+                        'total_amount' => $totalAmount,
+                        'payment_deadline' => $paymentDeadline,
+                        'payment_status' => 'Unpaid',
+                        'can_approve_payments' => false,
+                        'allocated_by' => $user->id,
+                        'allocated_by_name' => $actorLabel,
+                        'notes' => $notes ?: "Allocated to {$council}",
+                    ]);
+
+                    TicketHistory::query()->create([
+                        'ticket_allocation_id' => $allocation->id,
+                        'action' => 'Council Member Range Allocated',
+                        'target' => "{$council} (".TicketAllocation::formatRange($start, $end).')',
+                        'quantity' => $quantity,
+                        'performed_by' => $user->id,
+                        'performed_by_name' => $actorLabel,
+                        'scope' => 'admin',
+                        'notes' => $allocation->notes.' · Amount due: ₱'.number_format($totalAmount, 0).($paymentDeadline ? " · Deadline: {$paymentDeadline}" : ''),
+                    ]);
+
+                    return $allocation;
+                }, attempts: 3);
+            });
+        } catch (LockTimeoutException) {
+            throw ValidationException::withMessages([
+                'quantity' => 'Another ticket allocation is currently being processed. Please try again.',
             ]);
-
-            TicketHistory::query()->create([
-                'ticket_allocation_id' => $allocation->id,
-                'action' => 'Council Member Range Allocated',
-                'target' => "{$council} (".TicketAllocation::formatRange($start, $end).')',
-                'quantity' => $quantity,
-                'performed_by' => $user->id,
-                'performed_by_name' => $actorLabel,
-                'scope' => 'admin',
-                'notes' => $allocation->notes.' · Amount due: ₱'.number_format($totalAmount, 0).($paymentDeadline ? " · Deadline: {$paymentDeadline}" : ''),
-            ]);
-
-            return $allocation;
-        });
+        }
 
         $allocation->load('councilMember');
+        $rangeLabel = TicketAllocation::formatRange($allocation->start_number, $allocation->end_number);
 
         $emailSent = $this->sendAllocationPaymentEmail($allocation);
 
         $this->notifications->notifyAdminsAndUser(
             userId: $allocation->council_user_id,
             type: 'ticket_allocated',
-            title: "{$allocation->council} allocated ".number_format($quantity).' tickets',
-            meta: 'Tickets · Range '.TicketAllocation::formatRange($start, $end).' · Payment required',
+            title: "{$allocation->council} allocated ".number_format($allocation->quantity).' tickets',
+            meta: "Tickets · Range {$rangeLabel} · Payment required",
             url: route('portal.tickets'),
             fallbackCouncil: $allocation->council,
         );
 
         return response()->json([
-            'message' => 'Allocated '.number_format($quantity)." tickets to {$council}."
+            'message' => 'Allocated '.number_format($allocation->quantity)." tickets ({$rangeLabel}) to {$council}."
                 .($emailSent ? " Payment notification sent to {$councilEmail}." : ''),
             'email_delivered' => $emailSent,
             'allocation' => $allocation->toPortalArray(),
@@ -359,15 +472,22 @@ class TicketController extends Controller
                 ->all()
             : [];
 
+        $maxPool = (int) config('event.tickets.max_number', self::TOTAL_POOL);
+        $nextAvailableNumber = TicketAllocation::nextAvailableNumber();
+        $remainingTickets = max(0, $maxPool - $nextAvailableNumber + 1);
+
         return [
-            'totalPool' => self::TOTAL_POOL,
+            'totalPool' => $maxPool,
             'minNumber' => 1,
-            'maxNumber' => self::TOTAL_POOL,
+            'maxNumber' => $maxPool,
+            'nextAvailableNumber' => $nextAvailableNumber,
+            'remainingTickets' => $remainingTickets,
             'defaultPricePerTicket' => (float) config('event.tickets.default_price', self::DEFAULT_PRICE),
             'councilMembers' => $councilMembers,
             'councilRanges' => $allocations,
             'history' => $history,
             'endpoints' => [
+                'index' => route('portal.tickets'),
                 'storeAllocation' => route('portal.tickets.allocations.store'),
             ],
         ];

@@ -23,12 +23,10 @@
                     <li><a href="{{ $link['href'] }}" class="navbar__link" data-nav-link>{{ $link['label'] }}</a></li>
                 @endforeach
             </ul>
-            <a href="{{ route('portal.login') }}" class="navbar__staff navbar__staff--mobile" data-nav-link>Staff Portal</a>
             <x-button href="#register" size="sm" class="navbar__cta--mobile" data-nav-link>Register Now</x-button>
         </nav>
 
         <div class="navbar__actions">
-            <a href="{{ route('portal.login') }}" class="navbar__staff">Staff Portal</a>
             <x-button href="#register" size="sm" icon="arrow-up-right" class="navbar__cta">Register Now</x-button>
             <button type="button" class="navbar__toggle" aria-controls="primary-nav" aria-expanded="false" aria-label="Open menu" data-nav-toggle>
                 <x-icon name="menu" :size="22" class="navbar__toggle-open" />

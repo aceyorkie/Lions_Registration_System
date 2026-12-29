@@ -220,7 +220,7 @@
             <div class="p-dialog__head">
                 <div>
                     <h2 id="alloc-ccl-title">Allocate Ticket Range to Council Member</h2>
-                    <p>Assign a non-overlapping ticket range (000001–030000). A payment notification email will be sent automatically to the selected Council Member.</p>
+                    <p>Ticket numbers are allocated sequentially starting from the next available number (000001–030000). A payment notification email will be sent automatically to the selected Council Member.</p>
                 </div>
                 <button type="button" class="p-icon-btn" aria-label="Close" data-close-dialog><x-icon name="x" :size="18" /></button>
             </div>
@@ -232,18 +232,23 @@
                     </select>
                     <span class="p-help" id="ccl-member-help">Manage Council Member accounts under Portal Settings → Users &amp; Roles.</span>
                 </div>
+                <div class="p-field">
+                    <label for="ccl-quantity" class="p-label">Number of Tickets</label>
+                    <input id="ccl-quantity" name="quantity" type="number" min="1" max="30000" step="1" class="p-input" placeholder="e.g. 20" required>
+                    <span class="p-help" id="ccl-remaining-help">Next sequential ticket starts at 000001.</span>
+                </div>
                 <div class="p-form__row">
                     <div class="p-field">
                         <label for="ccl-start" class="p-label">Starting Ticket Number</label>
-                        <input id="ccl-start" name="startNumber" type="number" min="1" max="30000" class="p-input" placeholder="e.g. 1" required>
+                        <input id="ccl-start" name="startNumber" type="text" class="p-input p-input--readonly" value="000001" readonly aria-readonly="true" tabindex="-1">
                     </div>
                     <div class="p-field">
                         <label for="ccl-end" class="p-label">Ending Ticket Number</label>
-                        <input id="ccl-end" name="endNumber" type="number" min="1" max="30000" class="p-input" placeholder="e.g. 500" required>
+                        <input id="ccl-end" name="endNumber" type="text" class="p-input p-input--readonly" value="—" readonly aria-readonly="true" tabindex="-1">
                     </div>
                 </div>
                 <div class="p-banner" style="padding:10px 14px;">
-                    <span style="font-size:13px;">Calculated Quantity: <strong id="ccl-calc-qty">0</strong> tickets (<span id="ccl-calc-range">—</span>)</span>
+                    <span style="font-size:13px;">Sequential Allocation: <strong id="ccl-calc-qty">0</strong> tickets (<span id="ccl-calc-range">—</span>)</span>
                 </div>
                 <div class="p-form__row">
                     <div class="p-field">
