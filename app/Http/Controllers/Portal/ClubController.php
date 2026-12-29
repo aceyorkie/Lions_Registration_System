@@ -26,7 +26,7 @@ class ClubController extends Controller
     public function index(Request $request): View
     {
         $isAdmin = $request->user()?->isAdmin() ?? false;
-        $canCreateClub = $request->user()?->isCouncil() ?? false;
+        $canCreateClub = $isAdmin;
         $clubs = Club::query()
             ->with(['participants' => fn ($query) => $query->with('activity')->latest('id')])
             ->orderBy('id')

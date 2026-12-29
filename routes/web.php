@@ -59,11 +59,8 @@ $registerPortalRoutes = static function (): void {
             Route::get('/tickets/council-allocations/{allocation}/proof', [TicketController::class, 'allocationProof'])->name('tickets.allocations.proof');
         });
 
-        Route::middleware('role:council')->group(function (): void {
-            Route::post('/clubs', [ClubController::class, 'store'])->name('clubs.store');
-        });
-
         Route::middleware('role:admin')->group(function (): void {
+            Route::post('/clubs', [ClubController::class, 'store'])->name('clubs.store');
             Route::post('/tickets/council-allocations', [TicketController::class, 'storeAllocation'])->name('tickets.allocations.store');
             Route::post('/tickets/council-allocations/{allocation}/approve', [TicketController::class, 'approveAllocationPayment'])->name('tickets.allocations.approve');
             Route::post('/tickets/council-allocations/{allocation}/reject', [TicketController::class, 'rejectAllocationPayment'])->name('tickets.allocations.reject');

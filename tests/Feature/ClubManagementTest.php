@@ -36,71 +36,71 @@ class ClubManagementTest extends TestCase
             ->assertOk()
             ->assertSee('Makati Host Lions Club')
             ->assertSee('CLB-101')
-            ->assertDontSee('id="btn-add-club"', false)
-            ->assertDontSee('Add New Club');
+            ->assertSee('id="btn-add-club"', false)
+            ->assertSee('Add New Club');
 
         $this->actingAs($council)
             ->get(route('portal.clubs'))
             ->assertOk()
             ->assertSee('Makati Host Lions Club')
             ->assertSee('CLB-101')
-            ->assertSee('id="btn-add-club"', false)
-            ->assertSee('Add New Club');
+            ->assertDontSee('id="btn-add-club"', false)
+            ->assertDontSee('Add New Club');
     }
 
-    public function test_only_council_can_create_clubs_and_new_clubs_appear_for_admin_landing_page_and_dropdown(): void
+    public function test_only_admin_can_create_clubs_and_new_clubs_appear_for_council_landing_page_and_dropdown(): void
     {
         $admin = User::factory()->admin()->create();
         $council = User::factory()->council('District Council B')->create();
 
-        $this->actingAs($admin)
+        $this->actingAs($council)
             ->postJson(route('portal.clubs.store'), [
-                'name' => 'Manila Bay Lions Club',
-                'description' => 'Service chapter along Manila Bay.',
-                'council' => 'District Council A',
+                'name' => 'Quezon City Central Lions Club',
+                'description' => 'Community outreach chapter.',
+                'council' => 'District Council B',
                 'status' => ClubStatus::Active->value,
             ])
             ->assertForbidden();
 
-        $this->assertDatabaseMissing('clubs', ['name' => 'Manila Bay Lions Club']);
+        $this->assertDatabaseMissing('clubs', ['name' => 'Quezon City Central Lions Club']);
 
-        $councilResponse = $this->actingAs($council)->postJson(route('portal.clubs.store'), [
-            'name' => 'Quezon City Central Lions Club',
-            'description' => 'Community outreach chapter.',
-            'council' => 'District Council B',
+        $adminResponse = $this->actingAs($admin)->postJson(route('portal.clubs.store'), [
+            'name' => 'Manila Bay Lions Club',
+            'description' => 'Service chapter along Manila Bay.',
+            'council' => 'District Council A',
             'status' => ClubStatus::Active->value,
         ]);
 
-        $councilResponse->assertCreated()
-            ->assertJsonPath('club.name', 'Quezon City Central Lions Club')
-            ->assertJsonPath('club.slug', 'quezon-city-central-lions-club');
+        $adminResponse->assertCreated()
+            ->assertJsonPath('club.name', 'Manila Bay Lions Club')
+            ->assertJsonPath('club.slug', 'manila-bay-lions-club');
 
-        $councilClubId = $councilResponse->json('club.recordId');
+        $adminClubId = $adminResponse->json('club.recordId');
 
-        $this->actingAs($admin)
+        $this->actingAs($council)
             ->get(route('portal.clubs'))
             ->assertOk()
-            ->assertSee('Quezon City Central Lions Club');
+            ->assertSee('Manila Bay Lions Club');
 
         $landing = $this->get(route('home'));
         $landing->assertOk()
-            ->assertSee('Quezon City Central Lions Club')
-            ->assertSee('<option value="'.$councilClubId.'">Quezon City Central Lions Club</option>', false);
+            ->assertSee('Manila Bay Lions Club')
+            ->assertSee('<option value="'.$adminClubId.'">Manila Bay Lions Club</option>', false);
     }
 
     public function test_creating_club_prevents_incomplete_or_duplicate_records(): void
     {
-        $council = User::factory()->council()->create();
+        $admin = User::factory()->admin()->create();
         Club::factory()->create(['name' => 'Existing Lions Club']);
 
-        $emptyResponse = $this->actingAs($council)->postJson(route('portal.clubs.store'), [
+        $emptyResponse = $this->actingAs($admin)->postJson(route('portal.clubs.store'), [
             'name' => '',
             'status' => 'Unknown',
         ]);
         $emptyResponse->assertUnprocessable()
             ->assertJsonValidationErrors(['name', 'status']);
 
-        $duplicateResponse = $this->actingAs($council)->postJson(route('portal.clubs.store'), [
+        $duplicateResponse = $this->actingAs($admin)->postJson(route('portal.clubs.store'), [
             'name' => 'Existing Lions Club',
             'status' => ClubStatus::Active->value,
         ]);

@@ -3243,12 +3243,6 @@
             const form = $('#club-form');
             form.reset();
             form.elements.id.value = '';
-            if (session.role === 'council' && session.name) {
-                const councilSel = form.elements.council;
-                if ([...councilSel.options].some((o) => o.value === session.name)) {
-                    councilSel.value = session.name;
-                }
-            }
             $('#club-dialog-title').textContent = 'Add New Club';
             openDialog($('#club-form-dialog'));
         });
@@ -3259,7 +3253,7 @@
             const id = form.elements.id.value;
             const existing = id ? findClub(id) : null;
             if (!existing && (!state?.canCreate || !state?.storeUrl)) {
-                Store.toast('Only Council accounts can add new clubs.', 'danger');
+                Store.toast('Only Admin accounts can add new clubs.', 'danger');
                 return;
             }
             const url = existing?.endpoints?.update || state?.storeUrl;

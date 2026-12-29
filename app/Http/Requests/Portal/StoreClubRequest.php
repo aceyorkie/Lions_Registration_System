@@ -16,7 +16,7 @@ class StoreClubRequest extends FormRequest
     {
         $user = $this->user();
 
-        return $user !== null && $user->isCouncil();
+        return $user !== null && $user->isAdmin();
     }
 
     /**
