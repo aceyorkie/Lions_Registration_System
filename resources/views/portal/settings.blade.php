@@ -493,21 +493,43 @@
                 <div class="p-card__head">
                     <div>
                         <h2 class="p-card__title">Privacy Policy &amp; Terms and Conditions</h2>
-                        <p class="p-card__sub">Published automatically in Step 3 of the participant registration form and footer dialog</p>
+                        <p class="p-card__sub">Published automatically in Step 1 of the participant registration form and footer dialog</p>
                     </div>
                 </div>
 
                 <form id="settings-legal-form" class="p-form">
                     <div class="p-field">
-                        <label for="set-terms" class="p-label">Registration Terms &amp; Conditions</label>
+                        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:6px;">
+                            <label for="set-terms" class="p-label" style="margin:0;">Registration Terms &amp; Conditions</label>
+                            <div style="display:flex;align-items:center;gap:6px;">
+                                <button type="button" class="p-btn p-btn--ghost p-btn--sm" data-legal-bold="set-terms" title="Make selected text bold (Ctrl/Cmd + B)" style="font-weight:800;min-width:34px;">
+                                    B
+                                </button>
+                                <button type="button" class="p-btn p-btn--ghost p-btn--sm" data-legal-preview-toggle="set-terms" aria-pressed="false">
+                                    Preview
+                                </button>
+                            </div>
+                        </div>
                         <textarea id="set-terms" name="registration_terms" rows="8" class="p-textarea" required placeholder="Enter the official Registration Terms &amp; Conditions..."></textarea>
-                        <span class="p-help">Use blank lines to separate paragraphs.</span>
+                        <div id="set-terms-preview" class="p-card" style="padding:14px 16px;background:#f8fafd;border:1px solid #e6ecf5;font-size:14px;line-height:1.65;color:#3d4866;" hidden></div>
+                        <span class="p-help">Highlight words and click <strong>B</strong> (or press Ctrl/Cmd + B) to make them <strong>bold</strong> using <code>**text**</code>. Use blank lines to separate paragraphs.</span>
                     </div>
 
                     <div class="p-field">
-                        <label for="set-privacy" class="p-label">Privacy Policy</label>
+                        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:6px;">
+                            <label for="set-privacy" class="p-label" style="margin:0;">Privacy Policy</label>
+                            <div style="display:flex;align-items:center;gap:6px;">
+                                <button type="button" class="p-btn p-btn--ghost p-btn--sm" data-legal-bold="set-privacy" title="Make selected text bold (Ctrl/Cmd + B)" style="font-weight:800;min-width:34px;">
+                                    B
+                                </button>
+                                <button type="button" class="p-btn p-btn--ghost p-btn--sm" data-legal-preview-toggle="set-privacy" aria-pressed="false">
+                                    Preview
+                                </button>
+                            </div>
+                        </div>
                         <textarea id="set-privacy" name="privacy_policy" rows="8" class="p-textarea" required placeholder="Enter the official Privacy Policy..."></textarea>
-                        <span class="p-help">Describes how participant registration and payment information is collected and stored.</span>
+                        <div id="set-privacy-preview" class="p-card" style="padding:14px 16px;background:#f8fafd;border:1px solid #e6ecf5;font-size:14px;line-height:1.65;color:#3d4866;" hidden></div>
+                        <span class="p-help">Describes how participant registration and payment information is collected and stored. Supports <strong>**bold**</strong> formatting.</span>
                     </div>
 
                     <div class="p-dialog__actions" style="justify-content:flex-end; padding-top:8px;">

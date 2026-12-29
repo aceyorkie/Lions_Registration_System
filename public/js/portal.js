@@ -4706,6 +4706,110 @@
             legalForm.elements.registration_terms.value = state.legal.registrationTerms || '';
             legalForm.elements.privacy_policy.value = state.legal.privacyPolicy || '';
 
+            const renderLegalPreviewHtml = (rawText) => {
+                const escaped = String(rawText || '')
+                    .replace(/&/g, '&amp;')
+                    .replace(/</g, '&lt;')
+                    .replace(/>/g, '&gt;')
+                    .replace(/"/g, '&quot;');
+                const paragraphs = escaped.trim().split(/\r?\n\s*\r?\n/).filter(Boolean);
+                if (!paragraphs.length) {
+                    return '<p style="margin:0;color:#6c7896;">Nothing to preview yet.</p>';
+                }
+                return paragraphs
+                    .map((p) => {
+                        const formatted = p
+                            .replace(/\*\*(.+?)\*\*/gs, '<strong>$1</strong>')
+                            .replace(/\r?\n/g, '<br>');
+                        return `<p style="margin:0 0 10px;">${formatted}</p>`;
+                    })
+                    .join('');
+            };
+
+            const syncLegalPreview = (textareaId) => {
+                const textarea = document.getElementById(textareaId);
+                const preview = document.getElementById(`${textareaId}-preview`);
+                if (textarea && preview && !preview.hidden) {
+                    preview.innerHTML = renderLegalPreviewHtml(textarea.value);
+                }
+            };
+
+            const toggleBoldSelection = (textarea) => {
+                if (!textarea) return;
+                const start = textarea.selectionStart ?? 0;
+                const end = textarea.selectionEnd ?? 0;
+                const value = textarea.value;
+                const selected = value.slice(start, end);
+
+                if (!selected) {
+                    const placeholder = 'bold text';
+                    textarea.value = `${value.slice(0, start)}**${placeholder}**${value.slice(end)}`;
+                    textarea.focus();
+                    textarea.setSelectionRange(start + 2, start + 2 + placeholder.length);
+                    syncLegalPreview(textarea.id);
+                    return;
+                }
+
+                // Unwrap if selection itself is wrapped in **...**
+                if (selected.startsWith('**') && selected.endsWith('**') && selected.length > 4) {
+                    const unwrapped = selected.slice(2, -2);
+                    textarea.value = `${value.slice(0, start)}${unwrapped}${value.slice(end)}`;
+                    textarea.focus();
+                    textarea.setSelectionRange(start, start + unwrapped.length);
+                    syncLegalPreview(textarea.id);
+                    return;
+                }
+
+                // Unwrap if immediately surrounded by ** outside selection
+                if (start >= 2 && value.slice(start - 2, start) === '**' && value.slice(end, end + 2) === '**') {
+                    textarea.value = `${value.slice(0, start - 2)}${selected}${value.slice(end + 2)}`;
+                    textarea.focus();
+                    textarea.setSelectionRange(start - 2, end - 2);
+                    syncLegalPreview(textarea.id);
+                    return;
+                }
+
+                textarea.value = `${value.slice(0, start)}**${selected}**${value.slice(end)}`;
+                textarea.focus();
+                textarea.setSelectionRange(start + 2, end + 2);
+                syncLegalPreview(textarea.id);
+            };
+
+            legalForm.querySelectorAll('[data-legal-bold]').forEach((btn) => {
+                btn.addEventListener('click', () => {
+                    const targetId = btn.dataset.legalBold;
+                    const textarea = document.getElementById(targetId);
+                    toggleBoldSelection(textarea);
+                });
+            });
+
+            legalForm.querySelectorAll('[data-legal-preview-toggle]').forEach((btn) => {
+                btn.addEventListener('click', () => {
+                    const targetId = btn.dataset.legalPreviewToggle;
+                    const preview = document.getElementById(`${targetId}-preview`);
+                    if (!preview) return;
+                    const show = preview.hidden;
+                    preview.hidden = !show;
+                    btn.setAttribute('aria-pressed', show ? 'true' : 'false');
+                    btn.textContent = show ? 'Hide Preview' : 'Preview';
+                    if (show) {
+                        syncLegalPreview(targetId);
+                    }
+                });
+            });
+
+            ['set-terms', 'set-privacy'].forEach((id) => {
+                const textarea = document.getElementById(id);
+                if (!textarea) return;
+                textarea.addEventListener('input', () => syncLegalPreview(id));
+                textarea.addEventListener('keydown', (e) => {
+                    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'b') {
+                        e.preventDefault();
+                        toggleBoldSelection(textarea);
+                    }
+                });
+            });
+
             legalForm.addEventListener('submit', async (e) => {
                 e.preventDefault();
                 const submitBtn = legalForm.querySelector('button[type="submit"]');

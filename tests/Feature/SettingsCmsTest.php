@@ -267,4 +267,20 @@ class SettingsCmsTest extends TestCase
 
         $this->assertDatabaseMissing('payment_bank_accounts', ['id' => $bankId]);
     }
+
+    public function test_legal_policies_render_bold_formatting_safely_and_escape_html(): void
+    {
+        $admin = User::factory()->admin()->create();
+
+        $this->actingAs($admin)->putJson(route('portal.settings.legal.update'), [
+            'registration_terms' => 'All fees are **non-refundable** after verification. <script>alert(1)</script>',
+            'privacy_policy' => 'We protect your **personal data** at all times.',
+        ])->assertOk();
+
+        $this->get(route('home'))
+            ->assertOk()
+            ->assertSee('<strong>non-refundable</strong>', false)
+            ->assertSee('<strong>personal data</strong>', false)
+            ->assertDontSee('<script>alert(1)</script>', false);
+    }
 }

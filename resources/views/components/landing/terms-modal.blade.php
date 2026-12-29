@@ -6,6 +6,13 @@
     ]);
     $termsParagraphs = preg_split('/\R{2,}/', trim((string) ($legal['registration_terms'] ?? ''))) ?: [];
     $privacyParagraphs = preg_split('/\R{2,}/', trim((string) ($legal['privacy_policy'] ?? ''))) ?: [];
+
+    $formatLegalParagraph = static function (string $paragraph): string {
+        $escaped = e(trim($paragraph));
+        $withBold = preg_replace('/\*\*(.+?)\*\*/s', '<strong>$1</strong>', $escaped) ?? $escaped;
+
+        return nl2br($withBold);
+    };
 @endphp
 
 <x-modal id="terms-dialog" title="Registration Terms & Privacy Policy" class="modal--terms">
@@ -16,12 +23,12 @@
 
         <h3>Registration Terms</h3>
         @foreach ($termsParagraphs as $paragraph)
-            <p>{!! nl2br(e(trim($paragraph))) !!}</p>
+            <p>{!! $formatLegalParagraph($paragraph) !!}</p>
         @endforeach
 
         <h3>Privacy Policy</h3>
         @foreach ($privacyParagraphs as $paragraph)
-            <p>{!! nl2br(e(trim($paragraph))) !!}</p>
+            <p>{!! $formatLegalParagraph($paragraph) !!}</p>
         @endforeach
 
         <x-button variant="primary" class="terms__button" data-close-dialog>I understand</x-button>
