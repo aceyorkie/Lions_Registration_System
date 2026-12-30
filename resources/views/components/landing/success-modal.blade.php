@@ -31,6 +31,10 @@
                 <dd data-summary="club">—</dd>
             </div>
             <div class="summary__row">
+                <dt>Shirt Size</dt>
+                <dd data-summary="shirt_display">—</dd>
+            </div>
+            <div class="summary__row">
                 <dt>Proof of Payment</dt>
                 <dd data-summary="payment_proof">—</dd>
             </div>

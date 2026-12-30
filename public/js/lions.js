@@ -92,7 +92,7 @@
             markReveal('.about__visual', 'right', 80);
             markReveal('.about__list li', 'up', 75);
             markReveal('.highlight-card', 'up', 90);
-            markReveal('.activity-card', 'up', 85);
+            markReveal('.activities__grid', 'up', 0);
             markReveal('.register__intro, .reg-card', 'up', 90);
             markReveal('.footer__grid > *', 'up', 70);
 
@@ -135,26 +135,72 @@
         }
     }
 
-    /* ---------- Activities "See More" toggle (show 4 initially) ---------- */
-    const activitiesToggleBtn = document.querySelector('[data-activities-toggle]');
-    if (activitiesToggleBtn) {
-        const extraCards = [...document.querySelectorAll('[data-activity-extra]')];
-        const toggleLabel = activitiesToggleBtn.querySelector('.btn__label') || activitiesToggleBtn;
+    /* ---------- Activities horizontal navigation (left / right arrows) ---------- */
+    const activitiesTrack = document.querySelector('[data-activities-grid]');
+    const activitiesPrevBtn = document.querySelector('[data-activities-prev]');
+    const activitiesNextBtn = document.querySelector('[data-activities-next]');
+    const activitiesCounter = document.querySelector('[data-activities-counter]');
 
-        activitiesToggleBtn.addEventListener('click', () => {
-            const expanded = activitiesToggleBtn.getAttribute('aria-expanded') === 'true';
-            const nextExpanded = !expanded;
+    if (activitiesTrack && activitiesPrevBtn && activitiesNextBtn) {
+        const cards = [...activitiesTrack.querySelectorAll('.activity-card')];
+        const pad2 = (n) => String(n).padStart(2, '0');
 
-            extraCards.forEach((card) => {
-                card.hidden = !nextExpanded;
-                if (nextExpanded) {
-                    card.classList.add('is-revealed');
-                }
+        const getMetrics = () => {
+            const first = cards[0];
+            if (!first) {
+                return { step: activitiesTrack.clientWidth || 1, gap: 0, visibleCount: 1 };
+            }
+            const styles = window.getComputedStyle(activitiesTrack);
+            const gap = parseFloat(styles.columnGap || styles.gap || '0') || 0;
+            const second = cards[1];
+            const step = second
+                ? Math.max(1, second.offsetLeft - first.offsetLeft)
+                : Math.max(1, first.offsetWidth + gap);
+            const visibleCount = Math.max(1, Math.min(cards.length, Math.round((activitiesTrack.clientWidth + gap) / step)));
+            return { step, gap, visibleCount };
+        };
+
+        const syncControls = () => {
+            const maxScroll = Math.max(0, activitiesTrack.scrollWidth - activitiesTrack.clientWidth);
+            const { step, visibleCount } = getMetrics();
+
+            activitiesPrevBtn.disabled = activitiesTrack.scrollLeft <= 2;
+            activitiesNextBtn.disabled = activitiesTrack.scrollLeft >= maxScroll - 2;
+
+            if (activitiesCounter && cards.length > 0) {
+                const firstIdx = Math.min(
+                    Math.max(0, cards.length - visibleCount),
+                    Math.max(0, Math.round(activitiesTrack.scrollLeft / step)),
+                );
+                const lastIdx = Math.min(cards.length - 1, firstIdx + visibleCount - 1);
+                activitiesCounter.textContent = visibleCount === 1
+                    ? `${pad2(firstIdx + 1)} / ${pad2(cards.length)}`
+                    : `${pad2(firstIdx + 1)}–${pad2(lastIdx + 1)} / ${pad2(cards.length)}`;
+            }
+        };
+
+        const scrollByStep = (direction) => {
+            const { step } = getMetrics();
+            activitiesTrack.scrollBy({
+                left: direction * step,
+                behavior: prefersReducedMotion ? 'auto' : 'smooth',
             });
+        };
 
-            activitiesToggleBtn.setAttribute('aria-expanded', String(nextExpanded));
-            toggleLabel.textContent = nextExpanded ? 'Show Less' : 'See More';
-        });
+        activitiesPrevBtn.addEventListener('click', () => scrollByStep(-1));
+        activitiesNextBtn.addEventListener('click', () => scrollByStep(1));
+
+        let scrollRaf = 0;
+        activitiesTrack.addEventListener('scroll', () => {
+            if (scrollRaf) return;
+            scrollRaf = window.requestAnimationFrame(() => {
+                scrollRaf = 0;
+                syncControls();
+            });
+        }, { passive: true });
+
+        window.addEventListener('resize', syncControls, { passive: true });
+        syncControls();
     }
 
     /* ---------- Dialogs (native <dialog>) ---------- */
@@ -445,6 +491,10 @@
         });
     }
 
+    const getSelectedShirtCategory = () => form.querySelector('[data-shirt-category-input]:checked')?.value || '';
+    const getSelectedShirtCategoryLabel = () => form.querySelector('[data-shirt-category-input]:checked')?.dataset?.shirtCategoryLabel || '';
+    const getSelectedShirtSize = () => form.querySelector('[data-shirt-size-input]:checked:not(:disabled)')?.value || '';
+
     /** Validation rules: each returns an error message or an empty string. */
     const rules = {
         full_name: (value) => {
@@ -467,6 +517,11 @@
         city: (value) => (value ? '' : 'Please select your city or municipality.'),
         barangay: (value) => (value.trim().length <= 120 ? '' : 'Barangay must not exceed 120 characters.'),
         club: (value) => (value ? '' : 'Please select your club.'),
+        shirt_category: () => (getSelectedShirtCategory() ? '' : 'Please select Male or Female shirt fit.'),
+        shirt_size: () => {
+            if (!getSelectedShirtCategory()) return 'Please select Male or Female shirt fit first.';
+            return getSelectedShirtSize() ? '' : 'Please select your shirt size.';
+        },
         payment_proof: () => {
             if (proofErrorOverride) return proofErrorOverride;
             if (!selectedProofFile) return 'Please upload your proof of payment (JPG, JPEG, PNG, or PDF).';
@@ -481,19 +536,31 @@
         const input = form.elements[name];
         const wrapper = form.querySelector(`[data-field="${name}"]`);
         const errorEl = document.getElementById(`${name}-error`);
-        const message = rules[name](input.value, input);
+        const value = name === 'shirt_category'
+            ? getSelectedShirtCategory()
+            : (name === 'shirt_size' ? getSelectedShirtSize() : (input?.value ?? ''));
+        const message = rules[name](value, input);
 
-        wrapper.classList.toggle('is-invalid', Boolean(message));
-        wrapper.classList.toggle('is-valid', !message);
-        input.setAttribute('aria-invalid', String(Boolean(message)));
-        errorEl.textContent = message;
+        if (wrapper) {
+            wrapper.classList.toggle('is-invalid', Boolean(message));
+            wrapper.classList.toggle('is-valid', !message);
+        }
+        if (input instanceof Element) {
+            input.setAttribute('aria-invalid', String(Boolean(message)));
+        }
+        if (errorEl) {
+            errorEl.textContent = message;
+        }
 
         return !message;
     };
 
     Object.keys(rules).forEach((name) => {
+        if (name === 'shirt_category' || name === 'shirt_size') {
+            return;
+        }
         const input = form.elements[name];
-        if (!input || input.type === 'file') {
+        if (!input || !(input instanceof Element) || input.type === 'file') {
             return;
         }
         const isChoice = input.tagName === 'SELECT' || input.type === 'checkbox';
@@ -517,38 +584,115 @@
         });
     });
 
-    /* ---------- Three-step flow: Details → Activities (Optional) → Payment ---------- */
+    /* ---------- Shirt category & size selection (category-locked) ---------- */
+    const shirtCategoryInputs = [...form.querySelectorAll('[data-shirt-category-input]')];
+    const shirtCards = [...form.querySelectorAll('[data-shirt-card]')];
+    const shirtSizeGroups = [...form.querySelectorAll('[data-shirt-size-group]')];
+    const shirtSizePrompt = form.querySelector('[data-shirt-size-prompt]');
+    const shirtSizeHint = form.querySelector('[data-shirt-size-hint]');
+    const shirtPreviewDialog = document.getElementById('shirt-preview-dialog');
+    const shirtModalImg = shirtPreviewDialog?.querySelector('[data-shirt-modal-img]');
+    const shirtModalTitle = shirtPreviewDialog?.querySelector('[data-shirt-modal-title]');
+    const shirtModalSub = shirtPreviewDialog?.querySelector('[data-shirt-modal-sub]');
+    let activeShirtCategory = '';
+
+    const syncShirtSizePanels = ({ clearSelectionOnChange = false } = {}) => {
+        const selectedCategory = getSelectedShirtCategory();
+        const categoryChanged = clearSelectionOnChange && activeShirtCategory !== selectedCategory;
+        activeShirtCategory = selectedCategory;
+
+        shirtCards.forEach((card) => {
+            card.classList.toggle('is-selected', card.dataset.shirtCard === selectedCategory);
+        });
+
+        if (shirtSizePrompt) {
+            shirtSizePrompt.hidden = Boolean(selectedCategory);
+        }
+
+        if (shirtSizeHint) {
+            const label = getSelectedShirtCategoryLabel();
+            shirtSizeHint.textContent = label
+                ? `Showing ${label} Fit sizes (chest × length)`
+                : 'Choose Male or Female fit above first';
+        }
+
+        shirtSizeGroups.forEach((group) => {
+            const isMatch = Boolean(selectedCategory) && group.dataset.shirtSizeGroup === selectedCategory;
+            group.hidden = !isMatch;
+            group.querySelectorAll('[data-shirt-size-input]').forEach((radio) => {
+                radio.disabled = !isMatch;
+                if (!isMatch || categoryChanged) {
+                    radio.checked = false;
+                }
+            });
+        });
+
+        if (categoryChanged) {
+            clearFieldValidationState('shirt_size');
+        }
+    };
+
+    const resetShirtSelection = () => {
+        activeShirtCategory = '';
+        shirtCategoryInputs.forEach((radio) => { radio.checked = false; });
+        syncShirtSizePanels({ clearSelectionOnChange: true });
+    };
+
+    shirtCategoryInputs.forEach((radio) => {
+        radio.addEventListener('change', () => {
+            syncShirtSizePanels({ clearSelectionOnChange: true });
+            touched.add('shirt_category');
+            validateField('shirt_category');
+        });
+    });
+
+    form.querySelectorAll('[data-shirt-size-input]').forEach((radio) => {
+        radio.addEventListener('change', () => {
+            touched.add('shirt_size');
+            validateField('shirt_size');
+        });
+    });
+
+    form.querySelectorAll('[data-shirt-preview]').forEach((btn) => {
+        btn.addEventListener('click', (event) => {
+            event.preventDefault();
+            event.stopPropagation();
+            if (!shirtPreviewDialog) return;
+            if (shirtModalImg) {
+                shirtModalImg.src = btn.dataset.shirtPreviewSrc || '';
+                shirtModalImg.alt = btn.dataset.shirtPreviewTitle || 'Event shirt mockup preview';
+            }
+            if (shirtModalTitle) {
+                shirtModalTitle.textContent = btn.dataset.shirtPreviewTitle || 'Official Event Shirt';
+            }
+            if (shirtModalSub) {
+                shirtModalSub.textContent = btn.dataset.shirtPreviewSub || '';
+            }
+            openDialog(shirtPreviewDialog);
+        });
+    });
+
+    syncShirtSizePanels();
+
+    /* ---------- Four-step flow: Details → Activities (Optional) → Shirt Size → Payment ---------- */
     const STEP_FIELDS = {
         1: ['full_name', 'mobile_number', 'email', 'region', 'province', 'city', 'barangay', 'club', 'terms'],
         2: [],
-        3: ['payment_proof'],
+        3: ['shirt_category', 'shirt_size'],
+        4: ['payment_proof'],
     };
     const STEP_LABELS = {
-        1: 'Step 1 of 3: Participant Information',
-        2: 'Step 2 of 3: Selected Activities (Optional)',
-        3: 'Step 3 of 3: Payment Information',
+        1: 'Step 1 of 4: Participant Information',
+        2: 'Step 2 of 4: Selected Activities (Optional)',
+        3: 'Step 3 of 4: Event Shirt Selection',
+        4: 'Step 4 of 4: Payment Information',
     };
     const stepPanels = [...form.querySelectorAll('[data-form-step]')];
     const stepperItems = [...document.querySelectorAll('[data-stepper-item]')];
     const stepperLines = [...document.querySelectorAll('[data-stepper-line]')];
-    const stepper = document.querySelector('[data-stepper]');
     const stepAnnouncer = document.querySelector('[data-step-announcer]');
     const registerCard = form.closest('.register__card');
     let currentStep = 1;
-
-    const getSelectedActivityLabels = () => [...form.querySelectorAll('[data-activity-checkbox]:checked')]
-        .map((cb) => cb.dataset.activityLabel || cb.value)
-        .filter(Boolean);
-
-    const updateStepSummary = () => {
-        const fullName = form.elements.full_name.value.trim() || '—';
-        const acts = getSelectedActivityLabels().join(', ');
-        const club = form.elements.club.selectedIndex > 0 ? form.elements.club.options[form.elements.club.selectedIndex].text : '';
-        const meta = [form.elements.email.value.trim(), acts || null, club].filter(Boolean).join(' · ');
-
-        form.querySelectorAll('[data-step-summary-name]').forEach((el) => { el.textContent = fullName; });
-        form.querySelectorAll('[data-step-summary-meta]').forEach((el) => { el.textContent = meta || '—'; });
-    };
 
     const goToStep = (step, { focus = true, scroll = true } = {}) => {
         currentStep = step;
@@ -571,12 +715,8 @@
             const lineStep = Number(line.dataset.stepperLine);
             line.classList.toggle('is-filled', step > lineStep);
         });
-        stepper?.classList.toggle('is-step-2', step >= 2);
         if (stepAnnouncer) {
             stepAnnouncer.textContent = STEP_LABELS[step] || '';
-        }
-        if (step >= 2) {
-            updateStepSummary();
         }
         if (scroll && registerCard) {
             const top = registerCard.getBoundingClientRect().top + window.scrollY - 90;
@@ -615,7 +755,23 @@
             uploadZone.scrollIntoView({ behavior: 'smooth', block: 'center' });
             return;
         }
-        form.elements[name]?.focus();
+        if (name === 'shirt_category') {
+            const target = form.querySelector('[data-shirt-category-input]');
+            target?.focus();
+            form.querySelector('[data-field="shirt_category"]')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            return;
+        }
+        if (name === 'shirt_size') {
+            const target = form.querySelector('[data-shirt-size-input]:not(:disabled)')
+                || form.querySelector('[data-shirt-category-input]');
+            target?.focus();
+            form.querySelector('[data-field="shirt_size"]')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            return;
+        }
+        const el = form.elements[name];
+        if (el instanceof HTMLElement) {
+            el.focus();
+        }
     };
 
     const advanceStep = () => {
@@ -630,17 +786,21 @@
         }
         if (currentStep === 2) {
             goToStep(3);
+            return;
+        }
+        if (currentStep === 3) {
+            const firstInvalid = validateStep(3);
+            if (firstInvalid) {
+                focusField(firstInvalid);
+                return;
+            }
+            goToStep(4);
         }
     };
 
     form.querySelectorAll('[data-step-next]').forEach((btn) => btn.addEventListener('click', advanceStep));
     form.querySelectorAll('[data-step-skip]').forEach((btn) => btn.addEventListener('click', () => goToStep(3)));
     form.querySelectorAll('[data-step-back]').forEach((btn) => btn.addEventListener('click', () => goToStep(Math.max(1, currentStep - 1))));
-    form.querySelectorAll('[data-step-goto]').forEach((btn) => btn.addEventListener('click', () => {
-        const targetStep = Number(btn.dataset.stepGoto) || 1;
-        goToStep(targetStep);
-    }));
-    form.querySelectorAll('[data-activity-checkbox]').forEach((cb) => cb.addEventListener('change', updateStepSummary));
 
     /* Activity cards pre-select the matching activity checkbox in the form. */
     document.querySelectorAll('[data-select-activity]').forEach((link) => {
@@ -653,7 +813,6 @@
             if (currentStep !== 1) {
                 goToStep(1, { focus: false, scroll: false });
             }
-            updateStepSummary();
         });
     });
 
@@ -670,7 +829,7 @@
             wrapper.classList.add('is-invalid');
             wrapper.classList.remove('is-valid');
         }
-        if (input) {
+        if (input instanceof Element) {
             input.setAttribute('aria-invalid', 'true');
         }
         if (errorEl) {
@@ -694,13 +853,13 @@
             return;
         }
 
-        // Pressing Enter on Step 1 or Step 2 advances to the next step.
-        if (currentStep < 3) {
+        // Pressing Enter on Steps 1–3 advances to the next step.
+        if (currentStep < 4) {
             advanceStep();
             return;
         }
 
-        // Re-check Step 1 in case data was changed, then Step 3 (Payment).
+        // Re-check Step 1 (Details), Step 3 (Shirt Size), then Step 4 (Payment).
         const invalidStep1 = validateStep(1);
         if (invalidStep1) {
             goToStep(1, { focus: false });
@@ -709,7 +868,13 @@
         }
         const invalidStep3 = validateStep(3);
         if (invalidStep3) {
+            goToStep(3, { focus: false });
             focusField(invalidStep3);
+            return;
+        }
+        const invalidStep4 = validateStep(4);
+        if (invalidStep4) {
+            focusField(invalidStep4);
             return;
         }
 
@@ -739,7 +904,7 @@
 
             if (response.status === 422 && payload.errors) {
                 let firstErrorField = null;
-                let targetErrorStep = 3;
+                let targetErrorStep = 4;
 
                 Object.entries(payload.errors).forEach(([field, messages]) => {
                     const baseField = field.startsWith('activities') ? 'activities' : field;
@@ -752,6 +917,8 @@
                         targetErrorStep = 1;
                     } else if (baseField === 'activities' && targetErrorStep > 2) {
                         targetErrorStep = 2;
+                    } else if (STEP_FIELDS[3].includes(baseField) && targetErrorStep > 3) {
+                        targetErrorStep = 3;
                     }
                 });
 
@@ -782,6 +949,7 @@
 
             form.reset();
             resetLocationDropdowns();
+            resetShirtSelection();
             clearProofFile(false);
             touched.clear();
             form.querySelectorAll('[data-field]').forEach((field) => field.classList.remove('is-valid', 'is-invalid'));

@@ -146,6 +146,8 @@ class SettingsCmsTest extends TestCase
             'province' => 'Metro Manila',
             'city' => 'City of Makati',
             'club' => $club->id,
+            'shirt_category' => 'male',
+            'shirt_size' => 'M',
             'payment_proof' => UploadedFile::fake()->image('receipt.png'),
             'terms' => '1',
         ])->assertCreated();

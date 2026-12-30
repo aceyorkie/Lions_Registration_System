@@ -192,6 +192,8 @@ class ClubManagementTest extends TestCase
             'city' => 'City of Makati',
             'activity' => $activity->id,
             'club' => $club->id,
+            'shirt_category' => 'male',
+            'shirt_size' => 'L',
             'payment_proof' => UploadedFile::fake()->image('receipt.png'),
             'terms' => '1',
         ])->assertUnprocessable()->assertJsonValidationErrors(['club']);
@@ -236,6 +238,8 @@ class ClubManagementTest extends TestCase
             'city' => 'City of Manila',
             'activity' => $activity->id,
             'club' => $club->id,
+            'shirt_category' => 'male',
+            'shirt_size' => 'L',
             'payment_proof' => UploadedFile::fake()->image('receipt.png'),
             'terms' => '1',
         ])->assertUnprocessable()->assertJsonValidationErrors(['club']);

@@ -11,6 +11,7 @@ use App\Models\Participant;
 use Illuminate\Database\QueryException;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\View\View;
@@ -23,29 +24,45 @@ class AttendanceScannerController extends Controller
     /**
      * Display the Activity Attendance QR Scanner page.
      */
-    public function index(): View
+    public function index(Request $request): View
     {
-        return $this->renderScannerPage(Attendance::TYPE_ACTIVITY);
+        return $this->renderScannerPage($request, Attendance::TYPE_ACTIVITY);
     }
 
     /**
-     * Display the Main Venue Attendance QR Scanner page.
+     * Display the Main Venue Attendance QR Scanner page (Admin only).
      */
-    public function mainVenue(): View
+    public function mainVenue(Request $request): View
     {
-        return $this->renderScannerPage(Attendance::TYPE_MAIN_VENUE);
+        return $this->renderScannerPage($request, Attendance::TYPE_MAIN_VENUE);
     }
 
-    private function renderScannerPage(string $mode): View
+    private function renderScannerPage(Request $request, string $mode): View
     {
-        $isMainVenue = $mode === Attendance::TYPE_MAIN_VENUE;
+        $user = $request->user();
+        $isScanner = $user?->isScanner() ?? false;
+        $isMainVenueScanner = $user?->isMainVenueScanner() ?? false;
+        $isActivityScanner = $user?->isActivityScanner() ?? false;
+        $assignedActivityId = $isActivityScanner ? $user?->assigned_activity_id : null;
+        $isMainVenue = $isMainVenueScanner || (! $isScanner && $mode === Attendance::TYPE_MAIN_VENUE);
+        $resolvedMode = $isMainVenue ? Attendance::TYPE_MAIN_VENUE : Attendance::TYPE_ACTIVITY;
 
-        $activities = Activity::query()
+        $activitiesQuery = Activity::query()
             ->withCount([
                 'participants as expected_count' => fn ($q) => $q->where('payment_status', PaymentStatus::Approved->value),
                 'attendances as checked_in_count' => fn ($q) => $q->where('attendance_type', Attendance::TYPE_ACTIVITY),
             ])
-            ->orderBy('id')
+            ->orderBy('id');
+
+        if ($isScanner) {
+            if ($isActivityScanner && $assignedActivityId !== null) {
+                $activitiesQuery->whereKey($assignedActivityId);
+            } else {
+                $activitiesQuery->whereRaw('1 = 0');
+            }
+        }
+
+        $activities = $activitiesQuery
             ->get()
             ->map(fn (Activity $activity): array => [
                 'recordId' => $activity->id,
@@ -62,40 +79,92 @@ class AttendanceScannerController extends Controller
             ->values()
             ->all();
 
-        $approvedParticipantsCount = Participant::query()
-            ->where('payment_status', PaymentStatus::Approved->value)
-            ->count();
+        $approvedParticipantsCount = (! $isScanner || $isMainVenueScanner)
+            ? Participant::query()
+                ->where('payment_status', PaymentStatus::Approved->value)
+                ->count()
+            : 0;
 
-        $mainVenueCheckedInCount = Attendance::query()
-            ->where('attendance_type', Attendance::TYPE_MAIN_VENUE)
-            ->count();
+        $mainVenueCheckedInCount = (! $isScanner || $isMainVenueScanner)
+            ? Attendance::query()
+                ->where('attendance_type', Attendance::TYPE_MAIN_VENUE)
+                ->count()
+            : 0;
 
-        $attendanceRecords = Attendance::query()
+        $mainVenueData = (! $isScanner || $isMainVenueScanner)
+            ? [
+                'name' => 'Main Venue General Check-in',
+                'venue' => $this->mainVenueLabel(),
+                'schedule' => $this->mainEventScheduleLabel(),
+                'status' => 'Active',
+                'expectedCount' => $approvedParticipantsCount,
+                'checkedInCount' => $mainVenueCheckedInCount,
+            ]
+            : null;
+
+        $assignedScope = match (true) {
+            $isMainVenueScanner => Attendance::TYPE_MAIN_VENUE,
+            $isActivityScanner && isset($activities[0]) => Attendance::TYPE_ACTIVITY,
+            default => null,
+        };
+
+        $assignedActivity = match (true) {
+            $isMainVenueScanner => $mainVenueData,
+            $isActivityScanner => $activities[0] ?? null,
+            default => null,
+        };
+
+        $attendanceQuery = Attendance::query()
             ->with(['participant.club', 'activity', 'scanner'])
             ->latest('scanned_at')
-            ->latest('id')
+            ->latest('id');
+
+        if ($isScanner) {
+            if ($isMainVenueScanner) {
+                $attendanceQuery->where('attendance_type', Attendance::TYPE_MAIN_VENUE);
+            } elseif ($isActivityScanner && $assignedActivityId !== null) {
+                $attendanceQuery
+                    ->where('attendance_type', Attendance::TYPE_ACTIVITY)
+                    ->where('activity_id', $assignedActivityId);
+            } else {
+                $attendanceQuery->whereRaw('1 = 0');
+            }
+        }
+
+        $attendanceRecords = $attendanceQuery
             ->get()
             ->map(fn (Attendance $attendance): array => $attendance->toPortalArray())
             ->values()
             ->all();
 
+        $pageTitle = match (true) {
+            $isScanner => 'QR Code Scanner',
+            $isMainVenue => 'Main Venue Attendance',
+            default => 'Activity Attendance',
+        };
+
+        $pageSubtitle = match (true) {
+            $isMainVenueScanner => "Assigned Check-in: Main Venue General Check-in · {$mainVenueData['venue']}",
+            $isScanner && $assignedActivity !== null => "Assigned Activity: {$assignedActivity['name']} · {$assignedActivity['venue']}",
+            $isScanner => 'No check-in or activity is currently assigned to this Scanner account',
+            $isMainVenue => 'General event check-in using official participant registration QR codes',
+            default => 'Activity-based participant verification and venue attendance check-in',
+        };
+
         return view('portal.scanner', [
-            'mode' => $mode,
-            'pageTitle' => $isMainVenue ? 'Main Venue Attendance' : 'Activity Attendance',
-            'pageSubtitle' => $isMainVenue
-                ? 'General event check-in using official participant registration QR codes'
-                : 'Activity-based participant verification and venue attendance check-in',
-            'activeNav' => $isMainVenue ? 'scanner-main-venue' : 'scanner-activity',
+            'mode' => $resolvedMode,
+            'isActivityLocked' => $isScanner,
+            'assignedScope' => $assignedScope,
+            'assignedActivity' => $assignedActivity,
+            'pageTitle' => $pageTitle,
+            'pageSubtitle' => $pageSubtitle,
+            'activeNav' => (! $isScanner && $isMainVenue) ? 'scanner-main-venue' : 'scanner-activity',
             'scannerPayload' => [
-                'mode' => $mode,
-                'mainVenue' => [
-                    'name' => 'Main Venue Attendance',
-                    'venue' => $this->mainVenueLabel(),
-                    'schedule' => $this->mainEventScheduleLabel(),
-                    'status' => 'Active',
-                    'expectedCount' => $approvedParticipantsCount,
-                    'checkedInCount' => $mainVenueCheckedInCount,
-                ],
+                'mode' => $resolvedMode,
+                'isActivityLocked' => $isScanner,
+                'assignedScope' => $assignedScope,
+                'assignedActivity' => $assignedActivity,
+                'mainVenue' => $mainVenueData,
                 'activities' => $activities,
                 'attendanceRecords' => $attendanceRecords,
                 'endpoints' => [
@@ -111,6 +180,10 @@ class AttendanceScannerController extends Controller
      */
     public function verify(ScanAttendanceRequest $request): JsonResponse
     {
+        $user = $request->user();
+        $isScanner = $user?->isScanner() ?? false;
+        $isMainVenueScanner = $user?->isMainVenueScanner() ?? false;
+
         $token = $this->normalizeQrToken($request->string('qr_token')->toString());
         if ($token === null) {
             return response()->json([
@@ -120,9 +193,12 @@ class AttendanceScannerController extends Controller
             ], Response::HTTP_UNPROCESSABLE_ENTITY);
         }
 
-        $attendanceType = $request->string('attendance_type')->toString();
+        $attendanceType = $isMainVenueScanner
+            ? Attendance::TYPE_MAIN_VENUE
+            : ($isScanner ? Attendance::TYPE_ACTIVITY : $request->string('attendance_type')->toString());
+
         $activity = $attendanceType === Attendance::TYPE_ACTIVITY
-            ? Activity::query()->findOrFail($request->integer('activity_id'))
+            ? Activity::query()->findOrFail($isScanner ? (int) $user->assigned_activity_id : $request->integer('activity_id'))
             : null;
 
         $participant = Participant::query()
@@ -138,7 +214,13 @@ class AttendanceScannerController extends Controller
             ], Response::HTTP_NOT_FOUND);
         }
 
-        return $this->evaluateEligibility($participant, $attendanceType, $activity);
+        return $this->evaluateEligibility(
+            participant: $participant,
+            attendanceType: $attendanceType,
+            activity: $activity,
+            scopedAttendanceType: $isScanner ? $attendanceType : null,
+            scopedActivityId: $isScanner && $attendanceType === Attendance::TYPE_ACTIVITY ? $activity?->id : null,
+        );
     }
 
     /**
@@ -146,6 +228,10 @@ class AttendanceScannerController extends Controller
      */
     public function checkIn(ScanAttendanceRequest $request): JsonResponse
     {
+        $user = $request->user();
+        $isScanner = $user?->isScanner() ?? false;
+        $isMainVenueScanner = $user?->isMainVenueScanner() ?? false;
+
         $token = $this->normalizeQrToken($request->string('qr_token')->toString());
         if ($token === null) {
             return response()->json([
@@ -155,14 +241,19 @@ class AttendanceScannerController extends Controller
             ], Response::HTTP_UNPROCESSABLE_ENTITY);
         }
 
-        $attendanceType = $request->string('attendance_type')->toString();
+        $attendanceType = $isMainVenueScanner
+            ? Attendance::TYPE_MAIN_VENUE
+            : ($isScanner ? Attendance::TYPE_ACTIVITY : $request->string('attendance_type')->toString());
+
         $activity = $attendanceType === Attendance::TYPE_ACTIVITY
-            ? Activity::query()->findOrFail($request->integer('activity_id'))
+            ? Activity::query()->findOrFail($isScanner ? (int) $user->assigned_activity_id : $request->integer('activity_id'))
             : null;
+        $scopedAttendanceType = $isScanner ? $attendanceType : null;
+        $scopedActivityId = $isScanner && $attendanceType === Attendance::TYPE_ACTIVITY ? $activity?->id : null;
         $uniqueScope = Attendance::scopeFor($attendanceType, $activity?->id);
 
         try {
-            $result = DB::transaction(function () use ($request, $token, $attendanceType, $activity, $uniqueScope): array {
+            $result = DB::transaction(function () use ($request, $token, $attendanceType, $activity, $scopedAttendanceType, $scopedActivityId, $uniqueScope): array {
                 $participant = Participant::query()
                     ->where('qr_token', $token)
                     ->lockForUpdate()
@@ -190,7 +281,7 @@ class AttendanceScannerController extends Controller
                             'status' => 'not_registered',
                             'title' => 'Not Registered for Selected Activity',
                             'message' => "Participant is not registered for {$activity->name}. Registered for: {$registeredName}.",
-                            'participant' => $this->formatParticipantSummary($participant),
+                            'participant' => $this->formatParticipantSummary($participant, $scopedAttendanceType, $scopedActivityId),
                         ],
                     ];
                 }
@@ -202,7 +293,7 @@ class AttendanceScannerController extends Controller
                             'status' => 'payment_not_approved',
                             'title' => $participant->payment_status === PaymentStatus::Rejected ? 'Payment Rejected' : 'Payment Pending Verification',
                             'message' => 'Participant payment is not approved. Check-in is not allowed.',
-                            'participant' => $this->formatParticipantSummary($participant),
+                            'participant' => $this->formatParticipantSummary($participant, $scopedAttendanceType, $scopedActivityId),
                         ],
                     ];
                 }
@@ -222,7 +313,7 @@ class AttendanceScannerController extends Controller
                             'message' => $attendanceType === Attendance::TYPE_MAIN_VENUE
                                 ? 'Participant has already checked in at the Main Venue.'
                                 : 'Participant has already checked in for this activity.',
-                            'participant' => $this->formatParticipantSummary($participant),
+                            'participant' => $this->formatParticipantSummary($participant, $scopedAttendanceType, $scopedActivityId),
                             'existingCheckin' => $existing->toPortalArray(),
                         ],
                     ];
@@ -259,7 +350,7 @@ class AttendanceScannerController extends Controller
                         'title' => 'Check-in Successful! Participant attendance has been recorded.',
                         'message' => $successMessage,
                         'attendance' => $attendance->toPortalArray(),
-                        'participant' => $this->formatParticipantSummary($participant),
+                        'participant' => $this->formatParticipantSummary($participant, $scopedAttendanceType, $scopedActivityId),
                     ],
                 ];
             });
@@ -286,7 +377,7 @@ class AttendanceScannerController extends Controller
                     'message' => $attendanceType === Attendance::TYPE_MAIN_VENUE
                         ? 'Participant has already checked in at the Main Venue.'
                         : 'Participant has already checked in for this activity.',
-                    'participant' => $this->formatParticipantSummary($participant),
+                    'participant' => $this->formatParticipantSummary($participant, $scopedAttendanceType, $scopedActivityId),
                     'existingCheckin' => $existing->toPortalArray(),
                 ], Response::HTTP_CONFLICT);
             }
@@ -295,9 +386,14 @@ class AttendanceScannerController extends Controller
         }
     }
 
-    private function evaluateEligibility(Participant $participant, string $attendanceType, ?Activity $activity): JsonResponse
-    {
-        $summary = $this->formatParticipantSummary($participant);
+    private function evaluateEligibility(
+        Participant $participant,
+        string $attendanceType,
+        ?Activity $activity,
+        ?string $scopedAttendanceType = null,
+        ?int $scopedActivityId = null,
+    ): JsonResponse {
+        $summary = $this->formatParticipantSummary($participant, $scopedAttendanceType, $scopedActivityId);
         $uniqueScope = Attendance::scopeFor($attendanceType, $activity?->id);
 
         if ($attendanceType === Attendance::TYPE_ACTIVITY && $activity !== null && ! $participant->isRegisteredForActivity($activity->id)) {
@@ -390,8 +486,22 @@ class AttendanceScannerController extends Controller
     /**
      * @return array<string, mixed>
      */
-    private function formatParticipantSummary(Participant $participant): array
-    {
+    private function formatParticipantSummary(
+        Participant $participant,
+        ?string $scopedAttendanceType = null,
+        ?int $scopedActivityId = null,
+    ): array {
+        $attendances = $participant->attendances;
+        if ($scopedAttendanceType === Attendance::TYPE_MAIN_VENUE) {
+            $attendances = $attendances->filter(
+                fn (Attendance $att): bool => $att->attendance_type === Attendance::TYPE_MAIN_VENUE
+            );
+        } elseif ($scopedActivityId !== null) {
+            $attendances = $attendances->filter(
+                fn (Attendance $att): bool => $att->attendance_type === Attendance::TYPE_ACTIVITY && (int) $att->activity_id === $scopedActivityId
+            );
+        }
+
         return [
             'recordId' => $participant->id,
             'id' => $participant->reference,
@@ -404,7 +514,7 @@ class AttendanceScannerController extends Controller
             'clubName' => $participant->club?->name ?? 'Unavailable Club',
             'paymentStatus' => $participant->payment_status->value,
             'qrToken' => $participant->qr_token,
-            'attendances' => $participant->attendances->map(fn (Attendance $att): array => [
+            'attendances' => $attendances->map(fn (Attendance $att): array => [
                 'id' => $att->checkin_code,
                 'attendanceType' => $att->attendance_type,
                 'attendanceTypeLabel' => $att->isMainVenue() ? 'Main Venue' : 'Activity',

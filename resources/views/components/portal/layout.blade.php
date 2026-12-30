@@ -14,7 +14,7 @@
         'initials' => 'LC',
         'council' => null,
     ];
-    $portalNotifications = $portalUser
+    $portalNotifications = $portalUser && ! $portalUser->isScanner()
         ? \App\Http\Controllers\Portal\NotificationController::payloadFor($portalUser)
         : [
             'notifications' => [],

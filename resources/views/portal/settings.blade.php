@@ -57,7 +57,7 @@
                 <div class="p-card__head">
                     <div>
                         <h2 class="p-card__title">Portal Users &amp; Roles</h2>
-                        <p class="p-card__sub">Add, edit, activate, or deactivate Admin and Council accounts</p>
+                        <p class="p-card__sub">Add, edit, activate, or deactivate Admin, Council, and Scanner accounts</p>
                     </div>
                     <button type="button" class="p-btn p-btn--primary" id="btn-add-user">
                         <x-icon name="plus" :size="16" />
@@ -75,6 +75,7 @@
                             <option value="">All Roles</option>
                             <option value="admin">Admin</option>
                             <option value="council">Council Member</option>
+                            <option value="scanner">Scanner</option>
                         </select>
                         <select id="settings-user-filter-status" class="p-select p-select--compact" aria-label="Filter by status">
                             <option value="">All Status</option>
@@ -105,7 +106,7 @@
                 <div class="p-card__head">
                     <div>
                         <h2 class="p-card__title">Role &amp; Module Access Matrix</h2>
-                        <p class="p-card__sub">Centralized portal permissions enforced for Admin and Council roles</p>
+                        <p class="p-card__sub">Centralized portal permissions enforced for Admin, Council, and Scanner roles</p>
                     </div>
                 </div>
                 <div class="p-table-wrap">
@@ -115,6 +116,7 @@
                                 <th>Module</th>
                                 <th>Admin</th>
                                 <th>Council</th>
+                                <th>Scanner</th>
                                 <th>Notes</th>
                             </tr>
                         </thead>
@@ -123,41 +125,48 @@
                                 <td><span class="p-table__primary">Participants Management</span></td>
                                 <td><span class="p-badge p-badge--green">Full Access</span></td>
                                 <td><span class="p-badge p-badge--red">No Access</span></td>
+                                <td><span class="p-badge p-badge--red">No Access</span></td>
                                 <td>Admin-only registration review &amp; manual payment approval</td>
                             </tr>
                             <tr>
                                 <td><span class="p-table__primary">QR Code Scanner</span></td>
                                 <td><span class="p-badge p-badge--green">Full Access</span></td>
                                 <td><span class="p-badge p-badge--red">No Access</span></td>
-                                <td>Admin-only main venue &amp; activity attendance check-in</td>
+                                <td><span class="p-badge p-badge--blue">Assigned Check-in Only</span></td>
+                                <td>Admin scans Main Venue &amp; all activities; Scanner scans assigned Main Venue or Activity only</td>
                             </tr>
                             <tr>
                                 <td><span class="p-table__primary">Activities Management</span></td>
                                 <td><span class="p-badge p-badge--green">Full Access</span></td>
                                 <td><span class="p-badge p-badge--red">No Access</span></td>
+                                <td><span class="p-badge p-badge--red">No Access</span></td>
                                 <td>Syncs to public landing page &amp; registration activities</td>
                             </tr>
                             <tr>
                                 <td><span class="p-table__primary">Club Management</span></td>
-                                <td><span class="p-badge p-badge--blue">View &amp; Manage</span></td>
                                 <td><span class="p-badge p-badge--green">Add &amp; Manage</span></td>
-                                <td>Council registers new clubs; Admin views &amp; manages directory</td>
+                                <td><span class="p-badge p-badge--blue">View &amp; Manage</span></td>
+                                <td><span class="p-badge p-badge--red">No Access</span></td>
+                                <td>Admin registers new clubs; Council views &amp; updates directory</td>
                             </tr>
                             <tr>
                                 <td><span class="p-table__primary">Tickets Management</span></td>
                                 <td><span class="p-badge p-badge--green">Full Organization Pool</span></td>
                                 <td><span class="p-badge p-badge--blue">Own Allocation &amp; Payment</span></td>
+                                <td><span class="p-badge p-badge--red">No Access</span></td>
                                 <td>Admin allocates ranges &amp; verifies payments; Council views allocation &amp; submits proof</td>
                             </tr>
                             <tr>
                                 <td><span class="p-table__primary">Reports &amp; Analytics</span></td>
                                 <td><span class="p-badge p-badge--green">Full Access</span></td>
                                 <td><span class="p-badge p-badge--red">No Access</span></td>
+                                <td><span class="p-badge p-badge--red">No Access</span></td>
                                 <td>Admin-only event &amp; financial analytics</td>
                             </tr>
                             <tr>
                                 <td><span class="p-table__primary">Portal Settings (CMS)</span></td>
                                 <td><span class="p-badge p-badge--green">Full Access</span></td>
+                                <td><span class="p-badge p-badge--red">No Access</span></td>
                                 <td><span class="p-badge p-badge--red">No Access</span></td>
                                 <td>Users, pricing, event details, banking &amp; legal policies</td>
                             </tr>
@@ -549,7 +558,7 @@
             <div class="p-dialog__head">
                 <div>
                     <h2 id="settings-user-dialog-title">Add Portal User</h2>
-                    <p id="settings-user-dialog-sub">Create a new Admin or Council portal account.</p>
+                    <p id="settings-user-dialog-sub">Create a new Admin, Council, or Scanner portal account.</p>
                 </div>
                 <button type="button" class="p-icon-btn" aria-label="Close" data-close-dialog>
                     <x-icon name="x" :size="18" />
@@ -571,6 +580,7 @@
                         <label for="su-role" class="p-label">Role</label>
                         <select id="su-role" name="role" class="p-select" required>
                             <option value="council">Council Member</option>
+                            <option value="scanner">Scanner</option>
                             <option value="admin">Admin</option>
                         </select>
                     </div>
@@ -581,6 +591,13 @@
                             <option value="inactive">Inactive</option>
                         </select>
                     </div>
+                </div>
+                <div class="p-field" id="su-activity-field" hidden>
+                    <label for="su-activity" class="p-label">Assign Check-in / Activity <span style="color:var(--red);">*</span></label>
+                    <select id="su-activity" name="assigned_activity_id" class="p-select">
+                        <option value="">Select Main Venue or an activity…</option>
+                    </select>
+                    <span class="p-help">Assign Main Venue General Check-in or a specific activity. This Scanner account can only scan attendance for this assignment.</span>
                 </div>
                 <div class="p-field">
                     <label for="su-password" class="p-label">Password <span id="su-password-hint" style="font-weight:500; color:var(--muted);">(min. 8 characters)</span></label>

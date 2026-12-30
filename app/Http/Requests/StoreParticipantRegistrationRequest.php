@@ -4,10 +4,12 @@ namespace App\Http\Requests;
 
 use App\Enums\ActivityStatus;
 use App\Enums\ClubStatus;
+use App\Enums\ShirtCategory;
 use App\Support\PhilippineLocations;
 use Closure;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 
 class StoreParticipantRegistrationRequest extends FormRequest
@@ -41,6 +43,18 @@ class StoreParticipantRegistrationRequest extends FormRequest
 
         if (! $this->has('club') && $this->has('club_id')) {
             $this->merge(['club' => $this->input('club_id')]);
+        }
+
+        if ($this->has('shirt_category')) {
+            $this->merge([
+                'shirt_category' => Str::lower(trim((string) $this->input('shirt_category'))),
+            ]);
+        }
+
+        if ($this->has('shirt_size')) {
+            $this->merge([
+                'shirt_size' => Str::upper(trim((string) $this->input('shirt_size'))),
+            ]);
         }
     }
 
@@ -101,6 +115,20 @@ class StoreParticipantRegistrationRequest extends FormRequest
                 'integer',
                 Rule::exists('clubs', 'id')->where('status', ClubStatus::Active->value),
             ],
+            'shirt_category' => ['required', 'string', Rule::enum(ShirtCategory::class)],
+            'shirt_size' => [
+                'required',
+                'string',
+                function (string $attribute, mixed $value, Closure $fail): void {
+                    $allowed = ShirtCategory::sizesFor($this->input('shirt_category'));
+                    if ($allowed === []) {
+                        $allowed = ShirtCategory::allSizes();
+                    }
+                    if (! in_array(Str::upper(trim((string) $value)), $allowed, true)) {
+                        $fail('Please select a valid shirt size for the chosen fit category.');
+                    }
+                },
+            ],
             'payment_proof' => ['required', 'file', 'mimes:jpg,jpeg,png,pdf', 'max:'.$maxUploadKb],
             'terms' => ['accepted'],
         ];
@@ -132,6 +160,9 @@ class StoreParticipantRegistrationRequest extends FormRequest
             'club.required' => 'Please select your club.',
             'club.integer' => 'The selected club is invalid.',
             'club.exists' => 'The selected club is unavailable or no longer active.',
+            'shirt_category.required' => 'Please select Male or Female shirt fit.',
+            'shirt_category.enum' => 'Please select a valid shirt fit category (Male or Female).',
+            'shirt_size.required' => 'Please select your shirt size.',
             'payment_proof.required' => 'Please upload your proof of payment (JPG, JPEG, PNG, or PDF).',
             'payment_proof.mimes' => 'Unsupported file format. Please upload a JPG, JPEG, PNG, or PDF file.',
             'payment_proof.max' => "File exceeds the {$maxUploadMb} MB maximum upload size.",

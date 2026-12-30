@@ -4,6 +4,7 @@ namespace Database\Factories;
 
 use App\Enums\EmailDeliveryStatus;
 use App\Enums\PaymentStatus;
+use App\Enums\ShirtCategory;
 use App\Models\Activity;
 use App\Models\Club;
 use App\Models\Participant;
@@ -36,6 +37,8 @@ class ParticipantFactory extends Factory
             'barangay' => 'Poblacion',
             'activity_id' => Activity::factory(),
             'club_id' => Club::factory(),
+            'shirt_category' => ShirtCategory::Male,
+            'shirt_size' => 'L',
             'payment_amount' => 1500.00,
             'payment_method' => 'Bank Transfer / QR Code',
             'payment_reference' => 'PAY-'.$reference,

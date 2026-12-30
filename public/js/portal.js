@@ -153,14 +153,24 @@
         if (!shell) return;
 
         // Populate profile & role indicators
-        const roleLabel = session.role === 'admin' ? 'Admin · Full Access' : `Council · ${session.council || 'Limited'}`;
+        const roleLabel = session.role === 'admin'
+            ? 'Admin · Full Access'
+            : (session.role === 'scanner'
+                ? `Scanner · ${session.assignedActivityName || 'Unassigned'}`
+                : `Council · ${session.council || 'Limited'}`);
+        const roleBadgeText = session.role === 'admin'
+            ? 'Administrator'
+            : (session.role === 'scanner' ? 'Scanner' : 'Council User');
+        const roleBadgeClass = session.role === 'admin'
+            ? 'p-badge--blue'
+            : (session.role === 'scanner' ? 'p-badge--green' : 'p-badge--yellow');
         $$('[data-user-name]').forEach((el) => { el.textContent = session.name; });
         $$('[data-user-email]').forEach((el) => { el.textContent = session.email; });
         $$('[data-user-initials]').forEach((el) => { el.textContent = session.initials; });
         $$('[data-user-role-label]').forEach((el) => { el.textContent = roleLabel; });
         $$('[data-user-role-badge]').forEach((el) => {
-            el.textContent = session.role === 'admin' ? 'Administrator' : 'Council User';
-            el.className = `p-badge ${session.role === 'admin' ? 'p-badge--blue' : 'p-badge--yellow'}`;
+            el.textContent = roleBadgeText;
+            el.className = `p-badge ${roleBadgeClass}`;
         });
 
         // Mobile sidebar drawer
@@ -365,7 +375,10 @@
             }
         };
 
+        const hasNotificationBell = Boolean($('[data-popover-trigger="notifications"]'));
+
         const fetchNotifications = async () => {
+            if (!hasNotificationBell || session.role === 'scanner') return;
             const url = notifState.endpoints?.index || portalPath('/notifications');
             if (isLoadingNotifs) return;
             isLoadingNotifs = true;
@@ -390,15 +403,17 @@
             }
         };
 
-        renderNotifications();
+        if (hasNotificationBell && session.role !== 'scanner') {
+            renderNotifications();
 
-        $('[data-popover-trigger="notifications"]')?.addEventListener('click', () => {
-            fetchNotifications();
-        });
+            $('[data-popover-trigger="notifications"]')?.addEventListener('click', () => {
+                fetchNotifications();
+            });
 
-        document.addEventListener('visibilitychange', () => {
-            if (!document.hidden) fetchNotifications();
-        });
+            document.addEventListener('visibilitychange', () => {
+                if (!document.hidden) fetchNotifications();
+            });
+        }
 
         const markReadBtn = $('[data-notif-mark-read]');
         if (markReadBtn) {
@@ -692,6 +707,9 @@
        ====================================================================== */
     const initScanner = (session) => {
         const serverPayload = window.__PORTAL_SCANNER__ || null;
+        const isActivityLocked = Boolean(serverPayload?.isActivityLocked);
+        const assignedScope = serverPayload?.assignedScope || null;
+        const assignedActivity = serverPayload?.assignedActivity || null;
         const state = {
             mainVenue: serverPayload?.mainVenue || {
                 name: 'Main Venue Attendance',
@@ -1439,6 +1457,7 @@
         };
 
         const openMainVenueScanner = () => {
+            if (isActivityLocked) return;
             activeMode = 'main_venue';
             selectedActivityId = null;
             if (overviewView) overviewView.hidden = true;
@@ -1451,7 +1470,8 @@
         };
 
         const openActivityScanner = (activityId) => {
-            const act = findActivity(activityId);
+            const targetId = isActivityLocked && assignedActivity ? assignedActivity.id : activityId;
+            const act = findActivity(targetId);
             if (!act) {
                 Store.toast('Please select an activity before opening the QR scanner.', 'warning');
                 return;
@@ -1469,6 +1489,7 @@
         };
 
         const returnToOverview = () => {
+            if (isActivityLocked) return;
             stopCamera();
             clearVerification(false);
             if (activeView) activeView.hidden = true;
@@ -1592,7 +1613,7 @@
         // Official QR Token Fallback Form (Strictly QR token — never accepts arbitrary participant details)
         $('#scanner-manual-form')?.addEventListener('submit', (e) => {
             e.preventDefault();
-            if (!selectedActivityId) {
+            if (activeMode === 'activity' && !selectedActivityId) {
                 Store.toast('Select an activity before verifying a QR code.', 'warning');
                 return;
             }
@@ -1662,7 +1683,28 @@
             link.addEventListener('click', releaseStream);
         });
 
-        renderOverview();
+        if (isActivityLocked) {
+            if (overviewView) overviewView.hidden = true;
+            if (assignedScope === 'main_venue') {
+                activeMode = 'main_venue';
+                selectedActivityId = null;
+                if (activeView) activeView.hidden = false;
+                activeLogPager.reset();
+                clearVerification(false);
+                renderActiveContext();
+            } else if (assignedActivity) {
+                activeMode = 'activity';
+                selectedActivityId = String(assignedActivity.id);
+                if (activeView) activeView.hidden = false;
+                activeLogPager.reset();
+                clearVerification(false);
+                renderActiveContext();
+            } else if (activeView) {
+                activeView.hidden = true;
+            }
+        } else {
+            renderOverview();
+        }
     };
 
     /* ======================================================================
@@ -1880,6 +1922,29 @@
             container.innerHTML = `<img src="${dataUrl}" alt="QR Code for ${esc(token)}" width="${size}" height="${size}">`;
         };
 
+        const shirtSizesByCategory = serverPayload?.shirtSizesByCategory || {
+            male: ['S', 'M', 'L', 'XL', '2XL', '3XL'],
+            female: ['XS', 'S', 'M', 'L', 'XL', '2XL', '3XL'],
+        };
+
+        const populateEditShirtSizes = (category, selectedSize = '') => {
+            const sizeSel = $('#edit-part-shirt-size');
+            if (!sizeSel) return;
+            const sizes = category && Array.isArray(shirtSizesByCategory[category]) ? shirtSizesByCategory[category] : [];
+            if (!sizes.length) {
+                sizeSel.innerHTML = '<option value="">Select fit first</option>';
+                sizeSel.disabled = true;
+                return;
+            }
+            sizeSel.disabled = false;
+            sizeSel.innerHTML = `<option value="">Select size</option>${sizes.map((s) => `<option value="${esc(s)}">${esc(s)}</option>`).join('')}`;
+            sizeSel.value = sizes.includes(selectedSize) ? selectedSize : '';
+        };
+
+        $('#edit-part-shirt-category')?.addEventListener('change', (e) => {
+            populateEditShirtSizes(e.target.value, '');
+        });
+
         const populateSelects = () => {
             const data = getDataset();
             const actOpts = data.activities.map((a) => `<option value="${esc(a.id)}">${esc(a.name)}</option>`).join('');
@@ -1898,6 +1963,7 @@
             const club = $('#part-filter-club').value;
             const status = $('#part-filter-status').value;
             const emailStatus = $('#part-filter-email')?.value || '';
+            const shirtFilter = $('#part-filter-shirt')?.value || '';
             const date = $('#part-filter-date').value;
 
             return data.participants.filter((p) => {
@@ -1912,10 +1978,18 @@
                     || p.email.toLowerCase().includes(q)
                     || p.id.toLowerCase().includes(q)
                     || (p.qr?.token || '').toLowerCase().includes(q)
+                    || (p.shirtDisplay || '').toLowerCase().includes(q)
                 )) return false;
                 if (act && !(Array.isArray(p.activityIds) ? p.activityIds.map(String).includes(String(act)) : String(p.activityId) === String(act))) return false;
                 if (club && p.clubId !== club) return false;
                 if (emailStatus && (p.emailConfirmation?.status || 'Pending') !== emailStatus) return false;
+                if (shirtFilter) {
+                    if (shirtFilter === 'male' || shirtFilter === 'female') {
+                        if (p.shirtCategory !== shirtFilter) return false;
+                    } else if (p.shirtSize !== shirtFilter) {
+                        return false;
+                    }
+                }
                 if (date && p.registeredAt !== date) return false;
                 return true;
             });
@@ -1989,6 +2063,7 @@
                                 <td><span class="p-table__sub" style="margin-top:0; font-size:13px;">${esc(p.email)}</span></td>
                                 <td>${esc(p.activityName || actMap[p.activityId] || p.activityId)}</td>
                                 <td>${esc(p.clubName || clubMap[p.clubId] || p.clubId)}</td>
+                                <td style="white-space:nowrap;">${p.shirtSize ? `<span class="p-badge p-badge--blue">${esc(p.shirtDisplay || p.shirtSize)}</span>` : '—'}</td>
                                 <td style="white-space:nowrap;">${esc(p.registeredAt)}</td>
                                 <td>
                                     <div class="p-table__actions">
@@ -2000,7 +2075,7 @@
                                 </td>
                             </tr>
                         `).join('')
-                        : '<tr><td colspan="7" class="p-table__empty">No approved participants match the current filters.</td></tr>';
+                        : '<tr><td colspan="8" class="p-table__empty">No approved participants match the current filters.</td></tr>';
 
                     $$('[data-review-participant]', approvedTbody).forEach((btn) => btn.addEventListener('click', () => openReview(btn.dataset.reviewParticipant)));
                     $$('[data-edit-participant]', approvedTbody).forEach((btn) => btn.addEventListener('click', () => openEdit(btn.dataset.editParticipant)));
@@ -2022,6 +2097,7 @@
                                     <td><span class="p-table__sub" style="margin-top:0; font-size:13px;">${esc(p.email)}</span></td>
                                     <td>${esc(p.activityName || actMap[p.activityId] || p.activityId)}</td>
                                     <td>${esc(p.clubName || clubMap[p.clubId] || p.clubId)}</td>
+                                    <td style="white-space:nowrap;">${p.shirtSize ? `<span class="p-badge p-badge--blue">${esc(p.shirtDisplay || p.shirtSize)}</span>` : '—'}</td>
                                     <td style="white-space:nowrap;">${esc(submittedAt)}</td>
                                     <td>${Store.statusBadge(p.paymentStatus)}</td>
                                     <td>
@@ -2032,7 +2108,7 @@
                                 </tr>
                             `;
                         }).join('')
-                        : '<tr><td colspan="8" class="p-table__empty">No pending payments awaiting verification.</td></tr>';
+                        : '<tr><td colspan="9" class="p-table__empty">No pending payments awaiting verification.</td></tr>';
 
                     $$('[data-review-participant]', verificationTbody).forEach((btn) => btn.addEventListener('click', () => openReview(btn.dataset.reviewParticipant)));
                 });
@@ -2059,6 +2135,7 @@
                 ${!p.region ? `<div class="detail-row"><dt>Address</dt><dd>${esc(p.address)}</dd></div>` : ''}
                 <div class="detail-row"><dt>Activity</dt><dd>${esc(p.activityName || actMap[p.activityId] || p.activityId)}</dd></div>
                 <div class="detail-row"><dt>Club</dt><dd>${esc(p.clubName || clubMap[p.clubId] || p.clubId)}</dd></div>
+                <div class="detail-row"><dt>Shirt Size</dt><dd>${esc(p.shirtDisplay || 'Not specified')}</dd></div>
                 <div class="detail-row"><dt>Registered</dt><dd>${esc(p.registeredAt)}</dd></div>
             `;
 
@@ -2227,6 +2304,7 @@
                                 <div class="detail-row"><dt>Email Address</dt><dd>${esc(p.email)}</dd></div>
                                 <div class="detail-row"><dt>Selected Activity</dt><dd>${esc(p.activityName || actMap[p.activityId] || p.activityId)}</dd></div>
                                 <div class="detail-row"><dt>Club</dt><dd>${esc(p.clubName || clubMap[p.clubId] || p.clubId)}</dd></div>
+                                ${p.shirtSize ? `<div class="detail-row"><dt>Shirt Size</dt><dd>${esc(p.shirtDisplay || p.shirtSize)}</dd></div>` : ''}
                                 <div class="detail-row"><dt>Reference Number</dt><dd class="p-table__id">${esc(p.id)}</dd></div>
                             </dl>
                         </div>
@@ -2314,6 +2392,10 @@
             form.elements.address.value = p.address;
             form.elements.activityId.value = p.activityId;
             form.elements.clubId.value = p.clubId;
+            if (form.elements.shirtCategory) {
+                form.elements.shirtCategory.value = p.shirtCategory || '';
+                populateEditShirtSizes(p.shirtCategory || '', p.shirtSize || '');
+            }
             openDialog($('#edit-participant-dialog'));
         };
 
@@ -2396,14 +2478,19 @@
             if (submitBtn) submitBtn.disabled = true;
 
             try {
-                const { ok, payload } = await apiRequest(p.endpoints.update, 'PUT', {
+                const payloadBody = {
                     full_name: form.elements.fullName.value.trim(),
                     mobile_number: form.elements.mobileNumber ? form.elements.mobileNumber.value.trim() : '',
                     email: form.elements.email.value.trim(),
                     address: form.elements.address.value.trim(),
                     activity: form.elements.activityId.value,
                     club: form.elements.clubId.value,
-                });
+                };
+                if (form.elements.shirtCategory) {
+                    payloadBody.shirt_category = form.elements.shirtCategory.value || null;
+                    payloadBody.shirt_size = form.elements.shirtSize ? (form.elements.shirtSize.value || null) : null;
+                }
+                const { ok, payload } = await apiRequest(p.endpoints.update, 'PUT', payloadBody);
 
                 if (!ok || !payload.participant) {
                     Store.toast(payload.message || 'Failed to update participant details.', 'danger');
@@ -2424,7 +2511,7 @@
         const partFilterBtn = $('#btn-part-toggle-filters');
         const partAdvPanel = $('#part-advanced-filters');
         const partFilterCountEl = $('#part-filter-count');
-        const partAdvSelectors = ['#part-filter-activity', '#part-filter-club', '#part-filter-status', '#part-filter-email', '#part-filter-date'];
+        const partAdvSelectors = ['#part-filter-activity', '#part-filter-club', '#part-filter-status', '#part-filter-email', '#part-filter-shirt', '#part-filter-date'];
 
         const updatePartFilterBadge = () => {
             if (!partFilterCountEl) return;
@@ -2459,6 +2546,7 @@
             $('#part-filter-club').value = '';
             $('#part-filter-status').value = '';
             if ($('#part-filter-email')) $('#part-filter-email').value = '';
+            if ($('#part-filter-shirt')) $('#part-filter-shirt').value = '';
             $('#part-filter-date').value = '';
             approvedPager.reset();
             verificationPager.reset();
@@ -2472,9 +2560,9 @@
             const actMap = Object.fromEntries(data.activities.map((a) => [a.id, a.name]));
             const clubMap = Object.fromEntries(data.clubs.map((c) => [c.id, c.name]));
             const rows = getFiltered().map((p) => [
-                p.id, p.fullName, p.mobileNumber || '', p.email, p.region || '', p.province || '', p.city || '', p.barangay || '', p.address, p.activityName || actMap[p.activityId] || p.activityId, p.clubName || clubMap[p.clubId] || p.clubId, p.paymentStatus, p.qr?.status || 'Not Generated', p.qr?.token || '', p.emailConfirmation?.status || 'Pending', p.registeredAt,
+                p.id, p.fullName, p.mobileNumber || '', p.email, p.region || '', p.province || '', p.city || '', p.barangay || '', p.address, p.activityName || actMap[p.activityId] || p.activityId, p.clubName || clubMap[p.clubId] || p.clubId, p.shirtCategoryLabel || '', p.shirtSize || '', p.paymentStatus, p.qr?.status || 'Not Generated', p.qr?.token || '', p.emailConfirmation?.status || 'Pending', p.registeredAt,
             ]);
-            Store.downloadCsv('lions-participants.csv', ['Registration ID', 'Full Name', 'Mobile Number', 'Email', 'Region', 'Province', 'City / Municipality', 'Barangay', 'Address', 'Selected Activity', 'Club', 'Payment Status', 'QR Status', 'QR Token', 'Email Status', 'Registration Date'], rows);
+            Store.downloadCsv('lions-participants.csv', ['Registration ID', 'Full Name', 'Mobile Number', 'Email', 'Region', 'Province', 'City / Municipality', 'Barangay', 'Address', 'Selected Activity', 'Club', 'Shirt Fit', 'Shirt Size', 'Payment Status', 'QR Status', 'QR Token', 'Email Status', 'Registration Date'], rows);
             Store.toast(`Exported ${rows.length} participant records to CSV.`, 'success');
         });
 
@@ -4330,6 +4418,7 @@
 
         const state = {
             users: Array.isArray(payload.users) ? payload.users : [],
+            activities: Array.isArray(payload.activities) ? payload.activities : [],
             pricing: payload.pricing || {},
             legal: payload.legal || {},
             eventDetails: payload.eventDetails || {},
@@ -4340,6 +4429,45 @@
 
         /* ---------- 1. Roles & User Management ---------- */
         const usersPager = createPaginator('#settings-users-tbody', { pageSize: 8 });
+        const userActivityField = $('#su-activity-field');
+        const userActivitySelect = $('#su-activity');
+        const userRoleSelect = $('#su-role');
+
+        const populateScannerActivities = (selectedValue = '') => {
+            if (!userActivitySelect) return;
+            const mainVenueOpt = '<option value="main_venue">Main Venue General Check-in (Main Event)</option>';
+            const opts = state.activities.map((a) => (
+                `<option value="${esc(a.id)}">${esc(a.name)}${a.venue ? ` — ${esc(a.venue)}` : ''}</option>`
+            )).join('');
+            userActivitySelect.innerHTML = `<option value="">Select Main Venue or an activity…</option>${mainVenueOpt}${opts}`;
+            if (selectedValue === 'main_venue') {
+                userActivitySelect.value = 'main_venue';
+            } else if (selectedValue && state.activities.some((a) => String(a.id) === String(selectedValue))) {
+                userActivitySelect.value = String(selectedValue);
+            } else {
+                userActivitySelect.value = '';
+            }
+        };
+
+        const syncUserRoleFields = (selectedActivityId = null) => {
+            const isScannerRole = userRoleSelect?.value === 'scanner';
+            if (userActivityField) {
+                userActivityField.hidden = !isScannerRole;
+            }
+            if (userActivitySelect) {
+                userActivitySelect.required = isScannerRole;
+                if (isScannerRole) {
+                    if (selectedActivityId !== null) {
+                        populateScannerActivities(selectedActivityId);
+                    }
+                } else {
+                    userActivitySelect.value = '';
+                }
+            }
+        };
+
+        populateScannerActivities();
+        userRoleSelect?.addEventListener('change', () => syncUserRoleFields());
 
         const renderUsers = () => {
             const tbody = $('#settings-users-tbody');
@@ -4349,7 +4477,11 @@
             const statusFilter = $('#settings-user-filter-status')?.value || '';
 
             const rows = state.users.filter((u) => {
-                if (q && !(u.name.toLowerCase().includes(q) || u.email.toLowerCase().includes(q))) return false;
+                if (q && !(
+                    u.name.toLowerCase().includes(q)
+                    || u.email.toLowerCase().includes(q)
+                    || (u.assignedActivityName || '').toLowerCase().includes(q)
+                )) return false;
                 if (roleFilter && u.role !== roleFilter) return false;
                 if (statusFilter && u.status !== statusFilter) return false;
                 return true;
@@ -4363,7 +4495,10 @@
                                 <span class="p-table__primary">${esc(u.name)}${u.isSelf ? ' <span class="p-badge p-badge--blue" style="margin-left:6px;">You</span>' : ''}</span>
                                 <span class="p-table__sub">${esc(u.email)}</span>
                             </td>
-                            <td><span class="p-badge ${u.role === 'admin' ? 'p-badge--blue' : 'p-badge--yellow'}">${esc(u.role === 'council' ? 'Council Member' : u.roleLabel)}</span></td>
+                            <td>
+                                <span class="p-badge ${u.role === 'admin' ? 'p-badge--blue' : (u.role === 'scanner' ? 'p-badge--green' : 'p-badge--yellow')}">${esc(u.role === 'council' ? 'Council Member' : u.roleLabel)}</span>
+                                ${u.role === 'scanner' && u.assignedActivityName ? `<span class="p-table__sub">${esc(u.assignedActivityName)}</span>` : ''}
+                            </td>
                             <td><span class="p-badge ${u.status === 'active' ? 'p-badge--green' : 'p-badge--red'}">${esc(u.statusLabel)}</span></td>
                             <td>${esc(u.createdAt || '—')}</td>
                             <td>
@@ -4388,6 +4523,7 @@
                     form.elements.status.value = user.status;
                     form.elements.password.value = '';
                     form.elements.password.required = false;
+                    syncUserRoleFields(user.scannerAssignmentValue || (user.assignedActivityId ? String(user.assignedActivityId) : ''));
                     $('#settings-user-dialog-title').textContent = `Edit ${user.name}`;
                     $('#settings-user-dialog-sub').textContent = 'Update account details, role, or status. Leave password blank to keep current password.';
                     $('#su-password-hint').textContent = '(leave blank to keep current)';
@@ -4424,8 +4560,9 @@
             form.elements.role.value = 'council';
             form.elements.status.value = 'active';
             form.elements.password.required = true;
+            syncUserRoleFields('');
             $('#settings-user-dialog-title').textContent = 'Add Portal User';
-            $('#settings-user-dialog-sub').textContent = 'Create a new Admin or Council Member portal account.';
+            $('#settings-user-dialog-sub').textContent = 'Create a new Admin, Council Member, or Scanner portal account.';
             $('#su-password-hint').textContent = '(min. 8 characters)';
             openDialog($('#settings-user-dialog'));
         });
@@ -4447,6 +4584,16 @@
                     role: form.elements.role.value,
                     status: form.elements.status.value,
                 };
+                if (body.role === 'scanner') {
+                    const selectedAssignment = form.elements.assigned_activity_id?.value || '';
+                    if (selectedAssignment === 'main_venue') {
+                        body.scanner_scope = 'main_venue';
+                        body.assigned_activity_id = 'main_venue';
+                    } else {
+                        body.scanner_scope = selectedAssignment ? 'activity' : null;
+                        body.assigned_activity_id = selectedAssignment ? Number(selectedAssignment) : null;
+                    }
+                }
                 if (form.elements.password.value) {
                     body.password = form.elements.password.value;
                 }

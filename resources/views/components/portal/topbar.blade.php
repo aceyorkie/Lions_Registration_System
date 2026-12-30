@@ -6,12 +6,26 @@
 @php
     $user = auth()->user();
     $isAdmin = $user?->isAdmin() ?? false;
+    $isScanner = $user?->isScanner() ?? false;
     $userName = $user?->name ?? 'Staff User';
     $userEmail = $user?->email ?? '';
     $userInitials = $user?->initials() ?? 'LC';
-    $roleLabel = $isAdmin ? 'Admin · Full Access' : 'Council · ' . ($user?->council ?: 'District Council A');
-    $roleBadge = $isAdmin ? 'Administrator' : 'Council User';
-    $roleBadgeClass = $isAdmin ? 'p-badge--blue' : 'p-badge--yellow';
+    $assignedLabel = $isScanner ? $user?->scannerAssignmentLabel() : null;
+    $roleLabel = match (true) {
+        $isAdmin => 'Admin · Full Access',
+        $isScanner => 'Scanner · ' . ($assignedLabel ?: 'Unassigned'),
+        default => 'Council · ' . ($user?->council ?: 'District Council A'),
+    };
+    $roleBadge = match (true) {
+        $isAdmin => 'Administrator',
+        $isScanner => 'Scanner',
+        default => 'Council User',
+    };
+    $roleBadgeClass = match (true) {
+        $isAdmin => 'p-badge--blue',
+        $isScanner => 'p-badge--green',
+        default => 'p-badge--yellow',
+    };
 @endphp
 
 <header class="topbar">
@@ -28,20 +42,22 @@
     </div>
 
     <div class="topbar__right">
-        {{-- Notifications popover --}}
-        <div class="topbar-pop" data-popover="notifications">
-            <button type="button" class="topbar__bell" aria-label="Notifications" aria-expanded="false" data-popover-trigger="notifications">
-                <x-icon name="bell" :size="19" />
-                <span class="topbar__bell-dot" data-notif-count hidden>0</span>
-            </button>
-            <div class="topbar-pop__menu topbar-pop__menu--wide" hidden data-popover-panel="notifications">
-                <div class="topbar-pop__head">
-                    <strong>Notifications</strong>
-                    <button type="button" class="p-link-btn" data-notif-mark-read>Mark all read</button>
+        @if (! $isScanner)
+            {{-- Notifications popover --}}
+            <div class="topbar-pop" data-popover="notifications">
+                <button type="button" class="topbar__bell" aria-label="Notifications" aria-expanded="false" data-popover-trigger="notifications">
+                    <x-icon name="bell" :size="19" />
+                    <span class="topbar__bell-dot" data-notif-count hidden>0</span>
+                </button>
+                <div class="topbar-pop__menu topbar-pop__menu--wide" hidden data-popover-panel="notifications">
+                    <div class="topbar-pop__head">
+                        <strong>Notifications</strong>
+                        <button type="button" class="p-link-btn" data-notif-mark-read>Mark all read</button>
+                    </div>
+                    <ul class="notif-list" data-notif-list></ul>
                 </div>
-                <ul class="notif-list" data-notif-list></ul>
             </div>
-        </div>
+        @endif
 
         {{-- User Profile & Role Indicator --}}
         <div class="topbar-pop" data-popover="profile">

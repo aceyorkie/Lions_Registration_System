@@ -1,4 +1,4 @@
-<x-portal.layout :title="$pageTitle ?? 'QR Code Scanner'" :subtitle="$pageSubtitle ?? 'Activity-based participant verification and venue attendance check-in'" :page="$activeNav ?? 'scanner'" :admin-only="true">
+<x-portal.layout :title="$pageTitle ?? 'QR Code Scanner'" :subtitle="$pageSubtitle ?? 'Activity-based participant verification and venue attendance check-in'" :page="$activeNav ?? 'scanner'" :admin-only="false">
     @push('scripts')
         <script>
             window.__PORTAL_SCANNER__ = @json($scannerPayload);
@@ -7,10 +7,25 @@
     @endpush
 
     <div class="p-stack">
+        @if (($isActivityLocked ?? false) && empty($assignedActivity))
+            <section class="p-card" id="scanner-unassigned-notice" role="alert">
+                <div class="p-card__head" style="margin-bottom:8px;">
+                    <div>
+                        <h2 class="p-card__title">No Activity Assigned</h2>
+                        <p class="p-card__sub">Your Scanner account does not currently have an assigned activity.</p>
+                    </div>
+                    <span class="p-badge p-badge--red">Unassigned</span>
+                </div>
+                <p style="font-size:14px; color:var(--muted); margin:0;">
+                    Please contact an Administrator to assign an activity to your account in Portal Settings before scanning participant QR codes.
+                </p>
+            </section>
+        @endif
+
         {{-- ================================================================
-             VIEW A: ACTIVITY CHECK-IN OVERVIEW & SELECTION (Default View)
+             VIEW A: ACTIVITY CHECK-IN OVERVIEW & SELECTION (Admin View)
              ================================================================ --}}
-        <div id="scanner-overview-view" class="p-stack">
+        <div id="scanner-overview-view" class="p-stack" @if ($isActivityLocked ?? false) hidden @endif>
             {{-- Attendance Mode & Venue Selection Bar --}}
             <section class="p-card chk-selector-card" aria-label="Attendance Mode and Venue Selection">
                 <div class="p-card__head" style="margin-bottom:14px;">
@@ -129,27 +144,32 @@
         {{-- ================================================================
              VIEW B: ACTIVE ACTIVITY QR CODE SCANNER WORKSPACE
              ================================================================ --}}
-        <div id="scanner-active-view" class="p-stack" hidden>
+        <div id="scanner-active-view" class="p-stack" @if (! (($isActivityLocked ?? false) && ! empty($assignedActivity))) hidden @endif>
             {{-- Active Activity & Venue Context Header --}}
             <section class="p-card chk-active-bar" aria-label="Active Activity Check-in Context">
                 <div class="chk-active-bar__top">
                     <div class="chk-active-bar__left">
                         <div class="chk-active-bar__title-wrap">
                             <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
-                                <h2 class="p-card__title" id="active-scan-activity" style="font-size:18px;">—</h2>
+                                @if ($isActivityLocked ?? false)
+                                    <span class="p-badge p-badge--blue">{{ ($assignedScope ?? null) === 'main_venue' ? 'Assigned Check-in' : 'Assigned Activity' }}</span>
+                                @endif
+                                <h2 class="p-card__title" id="active-scan-activity" style="font-size:18px;">{{ $assignedActivity['name'] ?? '—' }}</h2>
                                 <span id="active-scan-status"></span>
                             </div>
                             <div class="chk-active-bar__meta">
-                                <span><x-icon name="map-pin" :size="14" /> <strong id="active-scan-venue">—</strong></span>
-                                <span><x-icon name="clock" :size="14" /> <span id="active-scan-schedule">—</span></span>
+                                <span><x-icon name="map-pin" :size="14" /> <strong id="active-scan-venue">{{ $assignedActivity['venue'] ?? '—' }}</strong></span>
+                                <span><x-icon name="clock" :size="14" /> <span id="active-scan-schedule">{{ $assignedActivity['schedule'] ?? '—' }}</span></span>
                             </div>
                         </div>
                     </div>
 
-                    <button type="button" class="p-btn p-btn--ghost p-btn--sm" id="btn-back-to-activities">
-                        <x-icon name="arrow-left" :size="15" />
-                        Back to Activity Selection
-                    </button>
+                    @if (! ($isActivityLocked ?? false))
+                        <button type="button" class="p-btn p-btn--ghost p-btn--sm" id="btn-back-to-activities">
+                            <x-icon name="arrow-left" :size="15" />
+                            Back to Activity Selection
+                        </button>
+                    @endif
                 </div>
             </section>
 

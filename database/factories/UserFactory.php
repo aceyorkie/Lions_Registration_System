@@ -4,6 +4,8 @@ namespace Database\Factories;
 
 use App\Enums\UserRole;
 use App\Enums\UserStatus;
+use App\Models\Activity;
+use App\Models\Attendance;
 use App\Models\User;
 use Illuminate\Database\Eloquent\Factories\Factory;
 use Illuminate\Support\Facades\Hash;
@@ -67,6 +69,34 @@ class UserFactory extends Factory
         return $this->state(fn (array $attributes): array => [
             'role' => UserRole::Council,
             'council' => $council,
+        ]);
+    }
+
+    /**
+     * Indicate that the user is a Scanner operator assigned to a specific activity.
+     */
+    public function scanner(Activity|int|null $activity = null): static
+    {
+        return $this->state(fn (array $attributes): array => [
+            'role' => UserRole::Scanner,
+            'council' => null,
+            'scanner_scope' => Attendance::TYPE_ACTIVITY,
+            'assigned_activity_id' => $activity instanceof Activity
+                ? $activity->id
+                : ($activity ?? Activity::factory()),
+        ]);
+    }
+
+    /**
+     * Indicate that the user is a Scanner operator assigned to Main Venue General Check-in.
+     */
+    public function mainVenueScanner(): static
+    {
+        return $this->state(fn (array $attributes): array => [
+            'role' => UserRole::Scanner,
+            'council' => null,
+            'scanner_scope' => Attendance::TYPE_MAIN_VENUE,
+            'assigned_activity_id' => null,
         ]);
     }
 

@@ -78,6 +78,21 @@
                             </select>
                         </div>
                         <div class="tkt-adv-filters__field">
+                            <label for="part-filter-shirt">Shirt Size</label>
+                            <select id="part-filter-shirt" class="p-select p-select--compact" aria-label="Filter by shirt size">
+                                <option value="">All Shirt Sizes</option>
+                                <option value="male">All Male Fit</option>
+                                <option value="female">All Female Fit</option>
+                                <option value="XS">XS</option>
+                                <option value="S">S</option>
+                                <option value="M">M</option>
+                                <option value="L">L</option>
+                                <option value="XL">XL</option>
+                                <option value="2XL">2XL</option>
+                                <option value="3XL">3XL</option>
+                            </select>
+                        </div>
+                        <div class="tkt-adv-filters__field">
                             <label for="part-filter-date">Registration Date</label>
                             <input type="date" id="part-filter-date" class="p-input p-input--compact" aria-label="Filter by registration date">
                         </div>
@@ -100,6 +115,7 @@
                                     <th>Email Address</th>
                                     <th>Selected Activity</th>
                                     <th>Club</th>
+                                    <th>Shirt Size</th>
                                     <th>Registration Date</th>
                                     <th>Actions</th>
                                 </tr>
@@ -120,6 +136,7 @@
                                     <th>Email Address</th>
                                     <th>Selected Activity</th>
                                     <th>Club</th>
+                                    <th>Shirt Size</th>
                                     <th>Submission Date</th>
                                     <th>Payment Status</th>
                                     <th>Actions</th>
@@ -414,6 +431,22 @@
                     <div class="p-field">
                         <label for="edit-part-club" class="p-label">Club</label>
                         <select id="edit-part-club" name="clubId" class="p-select" required></select>
+                    </div>
+                </div>
+                <div class="p-form__row">
+                    <div class="p-field">
+                        <label for="edit-part-shirt-category" class="p-label">Shirt Fit</label>
+                        <select id="edit-part-shirt-category" name="shirtCategory" class="p-select">
+                            <option value="">Not specified</option>
+                            <option value="male">Male</option>
+                            <option value="female">Female</option>
+                        </select>
+                    </div>
+                    <div class="p-field">
+                        <label for="edit-part-shirt-size" class="p-label">Shirt Size</label>
+                        <select id="edit-part-shirt-size" name="shirtSize" class="p-select">
+                            <option value="">Select fit first</option>
+                        </select>
                     </div>
                 </div>
                 <div class="p-dialog__actions">

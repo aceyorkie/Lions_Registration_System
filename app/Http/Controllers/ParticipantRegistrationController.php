@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Enums\EmailDeliveryStatus;
 use App\Enums\PaymentStatus;
+use App\Enums\ShirtCategory;
 use App\Http\Requests\StoreParticipantRegistrationRequest;
 use App\Models\Participant;
 use App\Services\PortalNotificationService;
@@ -69,6 +70,8 @@ class ParticipantRegistrationController extends Controller
                 'barangay' => $barangay,
                 'activity_id' => $activityIds[0] ?? null,
                 'club_id' => (int) $validated['club'],
+                'shirt_category' => ShirtCategory::from($validated['shirt_category']),
+                'shirt_size' => Str::upper(trim((string) $validated['shirt_size'])),
                 'payment_amount' => $feeNumeric,
                 'payment_method' => 'Bank Transfer / QR Code',
                 'payment_reference' => 'PAY-'.$reference,
@@ -107,6 +110,9 @@ class ParticipantRegistrationController extends Controller
             'activity' => $participant->formattedActivities(),
             'activities' => $participant->activityNames(),
             'club' => $participant->club?->name ?? 'Unavailable Club',
+            'shirt_category' => $participant->shirt_category?->value,
+            'shirt_size' => $participant->shirt_size,
+            'shirt_display' => $participant->formattedShirtSize(),
             'payment_proof' => $participant->payment_proof_original_name,
             'payment_status' => $participant->payment_status->value,
         ];

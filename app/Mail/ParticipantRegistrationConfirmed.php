@@ -50,6 +50,7 @@ class ParticipantRegistrationConfirmed extends Mailable
                     'address' => $this->participantRecord->formattedAddress(),
                     'activity' => $this->participantRecord->formattedActivities(),
                     'club' => $this->participantRecord->club?->name ?? 'Unavailable Club',
+                    'shirt_size' => $this->participantRecord->formattedShirtSize(),
                     'reference' => $this->participantRecord->reference,
                     'qr_token' => $this->participantRecord->qr_token,
                 ],

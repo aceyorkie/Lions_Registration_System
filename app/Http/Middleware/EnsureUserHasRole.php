@@ -28,9 +28,12 @@ class EnsureUserHasRole
         }
 
         if ($request->expectsJson()) {
-            $message = $roles === ['council']
-                ? 'Access restricted to Council accounts.'
-                : 'Access restricted to Administrators.';
+            $message = match (true) {
+                $roles === ['council'] => 'Access restricted to Council accounts.',
+                $roles === ['admin'] => 'Access restricted to Administrators.',
+                in_array('scanner', $roles, true) => 'Access restricted to Administrators and Scanner accounts.',
+                default => 'You do not have permission to access this resource.',
+            };
 
             return response()->json(['message' => $message], Response::HTTP_FORBIDDEN);
         }
@@ -46,9 +49,13 @@ class EnsureUserHasRole
 
         return match ($routeName) {
             'portal.participants' => 'Participants Management',
+            'portal.participants.verification' => 'Payment Verification',
             'portal.scanner' => 'QR Code Scanner',
+            'portal.scanner.main-venue' => 'Main Venue Attendance',
             'portal.activities' => 'Activities Management',
             'portal.activities.attendance' => 'Attendance Monitoring',
+            'portal.clubs' => 'Club Management',
+            'portal.tickets' => 'Tickets Management',
             'portal.reports' => 'Reports & Analytics',
             'portal.settings' => 'Portal Settings',
             default => 'this module',

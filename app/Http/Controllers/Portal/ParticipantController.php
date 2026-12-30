@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Portal;
 
 use App\Enums\EmailDeliveryStatus;
 use App\Enums\PaymentStatus;
+use App\Enums\ShirtCategory;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Portal\UpdateParticipantPaymentStatusRequest;
 use App\Http\Requests\Portal\UpdateParticipantRequest;
@@ -82,6 +83,10 @@ class ParticipantController extends Controller
                 'participants' => $participants,
                 'activities' => $activities,
                 'clubs' => $clubs,
+                'shirtSizesByCategory' => [
+                    ShirtCategory::Male->value => ShirtCategory::Male->sizes(),
+                    ShirtCategory::Female->value => ShirtCategory::Female->sizes(),
+                ],
             ],
         ]);
     }
@@ -229,6 +234,12 @@ class ParticipantController extends Controller
             'barangay' => $barangay,
             'activity_id' => $activityIds !== null ? ($activityIds[0] ?? null) : $participant->activity_id,
             'club_id' => (int) $validated['club'],
+            'shirt_category' => array_key_exists('shirt_category', $validated)
+                ? (filled($validated['shirt_category']) ? ShirtCategory::from($validated['shirt_category']) : null)
+                : $participant->shirt_category,
+            'shirt_size' => array_key_exists('shirt_size', $validated)
+                ? (filled($validated['shirt_size']) ? Str::upper(trim((string) $validated['shirt_size'])) : null)
+                : $participant->shirt_size,
         ]);
 
         if ($activityIds !== null) {

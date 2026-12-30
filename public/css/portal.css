@@ -56,7 +56,9 @@
 }
 
 /* ---------- Role visibility (evaluated before first paint) ---------- */
-html[data-portal-role="council"] [data-role="admin"] {
+html[data-portal-role="council"] [data-role="admin"],
+html[data-portal-role="scanner"] [data-role="admin"],
+html[data-portal-role="scanner"] [data-role="council"] {
     display: none !important;
 }
 
@@ -665,6 +667,11 @@ html[data-portal-role="council"] .profile-chip__avatar {
     color: var(--blue-900);
 }
 
+html[data-portal-role="scanner"] .profile-chip__avatar {
+    background: linear-gradient(135deg, #12805c, #1ca673);
+    color: var(--white);
+}
+
 .profile-chip__meta {
     display: flex;
     flex-direction: column;
@@ -696,6 +703,10 @@ html[data-portal-role="council"] .profile-chip__avatar {
 
 html[data-portal-role="council"] .role-dot {
     background: var(--yellow-500);
+}
+
+html[data-portal-role="scanner"] .role-dot {
+    background: #15935b;
 }
 
 .profile-chip__caret {

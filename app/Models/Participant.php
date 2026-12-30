@@ -4,6 +4,7 @@ namespace App\Models;
 
 use App\Enums\EmailDeliveryStatus;
 use App\Enums\PaymentStatus;
+use App\Enums\ShirtCategory;
 use Database\Factories\ParticipantFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -25,6 +26,8 @@ use Illuminate\Support\Str;
     'barangay',
     'activity_id',
     'club_id',
+    'shirt_category',
+    'shirt_size',
     'payment_amount',
     'payment_method',
     'payment_reference',
@@ -54,6 +57,7 @@ class Participant extends Model
     protected function casts(): array
     {
         return [
+            'shirt_category' => ShirtCategory::class,
             'payment_amount' => 'decimal:2',
             'payment_status' => PaymentStatus::class,
             'payment_reviewed_at' => 'datetime',
@@ -225,6 +229,19 @@ class Participant extends Model
             || Str::endsWith(Str::lower($this->payment_proof_original_name), '.pdf');
     }
 
+    public function formattedShirtSize(): string
+    {
+        if ($this->shirt_category !== null && filled($this->shirt_size)) {
+            return $this->shirt_category->label().' — '.$this->shirt_size;
+        }
+
+        if (filled($this->shirt_size)) {
+            return (string) $this->shirt_size;
+        }
+
+        return 'Not specified';
+    }
+
     public function formattedAddress(): string
     {
         $parts = array_values(array_filter([
@@ -271,6 +288,10 @@ class Participant extends Model
             'activityName' => $activityNames !== [] ? implode(', ', $activityNames) : 'None selected',
             'clubId' => $this->club_id !== null ? (string) $this->club_id : '',
             'clubName' => $this->club?->name ?? 'Unavailable Club',
+            'shirtCategory' => $this->shirt_category?->value ?? '',
+            'shirtCategoryLabel' => $this->shirt_category?->label() ?? '',
+            'shirtSize' => $this->shirt_size ?? '',
+            'shirtDisplay' => $this->formattedShirtSize(),
             'paymentStatus' => $this->payment_status->value,
             'attendanceStatus' => $this->attendance_status,
             'registeredAt' => $this->created_at?->format('Y-m-d') ?? now()->format('Y-m-d'),

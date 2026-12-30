@@ -44,7 +44,7 @@ return [
     'highlights' => [
         ['icon' => 'heart', 'title' => 'Community Service', 'description' => 'Discover opportunities to strengthen our commitment to humanitarian service and create a lasting impact in the communities we serve.'],
         ['icon' => 'users', 'title' => 'Fellowship', 'description' => 'Build meaningful connections, strengthen friendships, and celebrate the spirit of unity among Lions members across the district.'],
-        ['icon' => 'sparkles', 'title' => 'Inspiring Sessions', 'description' => 'Take part in meaningful discussions, exchange ideas, and gain insights that support stronger leadership and district development.'],
+        ['icon' => 'lightbulb', 'title' => 'Inspiring Sessions', 'description' => 'Take part in meaningful discussions, exchange ideas, and gain insights that support stronger leadership and district development.'],
         ['icon' => 'award', 'title' => 'Recognition', 'description' => 'Celebrate the achievements, and contributions of Lions members who continue to make a difference through service.'],
     ],
 
@@ -77,6 +77,19 @@ return [
         'account_number' => 'XXXX-XXXX-XXXX',
         'qr_image' => 'images/payment-qr-placeholder.svg',
         'max_upload_mb' => 5,
+    ],
+
+    'shirts' => [
+        'male' => [
+            'label' => 'Male Fit',
+            'fit' => 'Classic straight cut · Front & back',
+            'mockup' => 'images/shirt-mockup-male.jpg',
+        ],
+        'female' => [
+            'label' => 'Female Fit',
+            'fit' => 'Tailored contoured cut · Front & back',
+            'mockup' => 'images/shirt-mockup-female.jpg',
+        ],
     ],
 
     'contact' => [

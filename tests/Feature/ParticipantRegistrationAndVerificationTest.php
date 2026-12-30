@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Enums\EmailDeliveryStatus;
 use App\Enums\PaymentStatus;
+use App\Enums\ShirtCategory;
 use App\Mail\ParticipantRegistrationConfirmed;
 use App\Models\Activity;
 use App\Models\Club;
@@ -46,6 +47,8 @@ class ParticipantRegistrationAndVerificationTest extends TestCase
             'barangay' => 'Brgy. Poblacion',
             'activity' => $activity->id,
             'club' => $club->id,
+            'shirt_category' => ShirtCategory::Male->value,
+            'shirt_size' => 'XL',
             'payment_proof' => $proof,
             'terms' => '1',
         ]);
@@ -60,6 +63,9 @@ class ParticipantRegistrationAndVerificationTest extends TestCase
             ->assertJsonPath('registration.barangay', 'Brgy. Poblacion')
             ->assertJsonPath('registration.activity', 'Activity A')
             ->assertJsonPath('registration.club', 'Club A')
+            ->assertJsonPath('registration.shirt_category', 'male')
+            ->assertJsonPath('registration.shirt_size', 'XL')
+            ->assertJsonPath('registration.shirt_display', 'Male — XL')
             ->assertJsonPath('registration.payment_proof', 'gcash-receipt.png')
             ->assertJsonPath('registration.payment_status', PaymentStatus::Pending->value);
 
@@ -73,6 +79,8 @@ class ParticipantRegistrationAndVerificationTest extends TestCase
         $this->assertSame('Brgy. Poblacion, City of Davao, Davao Del Sur, Davao Region (Region XI)', $participant->address);
         $this->assertSame($activity->id, $participant->activity_id);
         $this->assertSame($club->id, $participant->club_id);
+        $this->assertSame(ShirtCategory::Male, $participant->shirt_category);
+        $this->assertSame('XL', $participant->shirt_size);
         $this->assertSame('Activity A', $participant->activity->name);
         $this->assertSame('Club A', $participant->club->name);
         $this->assertSame(PaymentStatus::Pending, $participant->payment_status);
@@ -95,6 +103,8 @@ class ParticipantRegistrationAndVerificationTest extends TestCase
                 'province',
                 'city',
                 'club',
+                'shirt_category',
+                'shirt_size',
                 'payment_proof',
                 'terms',
             ])
@@ -111,6 +121,8 @@ class ParticipantRegistrationAndVerificationTest extends TestCase
             'city' => 'City of Makati',
             'activities' => ['unknown-activity'],
             'club' => 'unknown-club',
+            'shirt_category' => 'male',
+            'shirt_size' => 'XS',
             'payment_proof' => $badFile,
             'terms' => false,
         ]);
@@ -124,6 +136,7 @@ class ParticipantRegistrationAndVerificationTest extends TestCase
                 'city',
                 'activities.0',
                 'club',
+                'shirt_size',
                 'payment_proof',
                 'terms',
             ]);
@@ -140,6 +153,8 @@ class ParticipantRegistrationAndVerificationTest extends TestCase
         $participant = Participant::factory()->create([
             'full_name' => 'Maria Clara Mendoza',
             'email' => 'maria@example.com',
+            'shirt_category' => ShirtCategory::Female,
+            'shirt_size' => 'M',
             'payment_proof_path' => $proofPath,
             'payment_proof_original_name' => 'bank-slip.png',
             'payment_proof_mime' => 'image/png',
@@ -148,7 +163,9 @@ class ParticipantRegistrationAndVerificationTest extends TestCase
         $dashboard = $this->actingAs($admin)->get(route('portal.participants'));
         $dashboard->assertOk()
             ->assertSee('Maria Clara Mendoza')
-            ->assertSee($participant->reference);
+            ->assertSee($participant->reference)
+            ->assertSee('"shirtCategory":"female"', false)
+            ->assertSee('"shirtSize":"M"', false);
 
         $proofResponse = $this->actingAs($admin)->get(route('portal.participants.payment-proof', $participant));
         $proofResponse->assertOk();
@@ -247,6 +264,8 @@ class ParticipantRegistrationAndVerificationTest extends TestCase
             'email' => 'clarissa@example.com',
             'activity_id' => $activity->id,
             'club_id' => $club->id,
+            'shirt_category' => ShirtCategory::Female,
+            'shirt_size' => 'S',
         ]);
 
         $qrPng = app(QrCodeGenerator::class)->toPng($participant->qr_token, 240);
@@ -259,6 +278,7 @@ class ParticipantRegistrationAndVerificationTest extends TestCase
         $mailable->assertSeeInHtml('clarissa@example.com');
         $mailable->assertSeeInHtml('Activity B');
         $mailable->assertSeeInHtml('Club C');
+        $mailable->assertSeeInHtml('Female — S');
         $mailable->assertSeeInHtml($participant->reference);
         $mailable->assertSeeInHtml($participant->qr_token);
         $this->assertCount(1, $mailable->attachments());
@@ -371,13 +391,18 @@ class ParticipantRegistrationAndVerificationTest extends TestCase
                 'address' => '999 Updated Avenue, Quezon City',
                 'activity' => $activity->id,
                 'club' => $club->id,
+                'shirt_category' => ShirtCategory::Female->value,
+                'shirt_size' => 'XS',
             ]);
 
         $response->assertOk()
             ->assertJsonPath('participant.fullName', 'Updated Participant Name')
             ->assertJsonPath('participant.email', 'updated@example.com')
             ->assertJsonPath('participant.activityName', 'Activity B')
-            ->assertJsonPath('participant.clubName', 'Club C');
+            ->assertJsonPath('participant.clubName', 'Club C')
+            ->assertJsonPath('participant.shirtCategory', 'female')
+            ->assertJsonPath('participant.shirtSize', 'XS')
+            ->assertJsonPath('participant.shirtDisplay', 'Female — XS');
 
         $this->assertDatabaseHas('participants', [
             'id' => $participant->id,
@@ -385,6 +410,8 @@ class ParticipantRegistrationAndVerificationTest extends TestCase
             'email' => 'updated@example.com',
             'activity_id' => $activity->id,
             'club_id' => $club->id,
+            'shirt_category' => ShirtCategory::Female->value,
+            'shirt_size' => 'XS',
         ]);
     }
 
@@ -401,6 +428,8 @@ class ParticipantRegistrationAndVerificationTest extends TestCase
             'province' => 'Davao Del Sur',
             'city' => 'City of Davao',
             'club' => $club->id,
+            'shirt_category' => ShirtCategory::Female->value,
+            'shirt_size' => 'XS',
             'payment_proof' => UploadedFile::fake()->image('receipt.png', 400, 400),
             'terms' => '1',
         ]);
@@ -408,11 +437,14 @@ class ParticipantRegistrationAndVerificationTest extends TestCase
         $response->assertCreated()
             ->assertJsonPath('registration.full_name', 'Ana Lim')
             ->assertJsonPath('registration.activity', 'None selected')
-            ->assertJsonPath('registration.activities', []);
+            ->assertJsonPath('registration.activities', [])
+            ->assertJsonPath('registration.shirt_display', 'Female — XS');
 
         $participant = Participant::query()->with('activities')->where('email', 'ana.lim@example.com')->firstOrFail();
         $this->assertNull($participant->activity_id);
         $this->assertCount(0, $participant->activities);
+        $this->assertSame(ShirtCategory::Female, $participant->shirt_category);
+        $this->assertSame('XS', $participant->shirt_size);
     }
 
     public function test_participant_can_select_multiple_activities_and_appears_across_modules(): void
@@ -435,6 +467,8 @@ class ParticipantRegistrationAndVerificationTest extends TestCase
             'barangay' => 'Buhangin',
             'activities' => [$activityA->id, $activityB->id],
             'club' => $club->id,
+            'shirt_category' => ShirtCategory::Male->value,
+            'shirt_size' => '2XL',
             'payment_proof' => UploadedFile::fake()->image('receipt.png', 400, 400),
             'terms' => '1',
         ]);

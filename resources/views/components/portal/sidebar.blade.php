@@ -1,7 +1,7 @@
 @props(['active' => 'dashboard'])
 
 @php
-    $isAdmin = auth()->user()?->isAdmin() ?? false;
+    $userRole = auth()->user()?->role?->value;
     $participantsExpanded = in_array($active, ['participants', 'participants-approved', 'participants-verification'], true);
     $scannerExpanded = in_array($active, ['scanner', 'scanner-main-venue', 'scanner-activity'], true);
     $navItems = [
@@ -9,7 +9,7 @@
             'key' => 'participants',
             'label' => 'Participants',
             'icon' => 'users',
-            'adminOnly' => true,
+            'roles' => ['admin'],
             'expanded' => $participantsExpanded,
             'children' => [
                 [
@@ -29,7 +29,7 @@
             'key' => 'scanner',
             'label' => 'QR Code Scanner',
             'icon' => 'qr-code',
-            'adminOnly' => true,
+            'roles' => ['admin'],
             'expanded' => $scannerExpanded,
             'children' => [
                 [
@@ -44,11 +44,18 @@
                 ],
             ],
         ],
-        ['key' => 'activities', 'label' => 'Activities', 'route' => 'portal.activities', 'icon' => 'sparkles', 'adminOnly' => true],
-        ['key' => 'clubs', 'label' => 'Clubs', 'route' => 'portal.clubs', 'icon' => 'building', 'adminOnly' => false],
-        ['key' => 'tickets', 'label' => 'Tickets', 'route' => 'portal.tickets', 'icon' => 'ticket', 'adminOnly' => false],
-        ['key' => 'reports', 'label' => 'Reports', 'route' => 'portal.reports', 'icon' => 'bar-chart', 'adminOnly' => true],
-        ['key' => 'settings', 'label' => 'Settings', 'route' => 'portal.settings', 'icon' => 'settings', 'adminOnly' => true],
+        [
+            'key' => 'scanner-activity',
+            'label' => 'QR Code Scanner',
+            'route' => 'portal.scanner',
+            'icon' => 'qr-code',
+            'roles' => ['scanner'],
+        ],
+        ['key' => 'activities', 'label' => 'Activities', 'route' => 'portal.activities', 'icon' => 'sparkles', 'roles' => ['admin']],
+        ['key' => 'clubs', 'label' => 'Clubs', 'route' => 'portal.clubs', 'icon' => 'building', 'roles' => ['admin', 'council']],
+        ['key' => 'tickets', 'label' => 'Tickets', 'route' => 'portal.tickets', 'icon' => 'ticket', 'roles' => ['admin', 'council']],
+        ['key' => 'reports', 'label' => 'Reports', 'route' => 'portal.reports', 'icon' => 'bar-chart', 'roles' => ['admin']],
+        ['key' => 'settings', 'label' => 'Settings', 'route' => 'portal.settings', 'icon' => 'settings', 'roles' => ['admin']],
     ];
 @endphp
 
@@ -79,9 +86,12 @@
     <nav class="sidebar__nav">
         <ul class="sidebar__list">
             @foreach ($navItems as $item)
-                @if (! $item['adminOnly'] || $isAdmin)
+                @if ($userRole !== null && in_array($userRole, $item['roles'], true))
+                    @php
+                        $isAdminOnlyItem = $item['roles'] === ['admin'];
+                    @endphp
                     @if (! empty($item['children']))
-                        <li @class(['sidebar__group', 'is-open' => $item['expanded']]) data-sidebar-group="{{ $item['key'] }}" @if ($item['adminOnly']) data-role="admin" @endif>
+                        <li @class(['sidebar__group', 'is-open' => $item['expanded']]) data-sidebar-group="{{ $item['key'] }}" @if ($isAdminOnlyItem) data-role="admin" @endif>
                             <button
                                 type="button"
                                 @class(['sidebar__link', 'sidebar__link--group', 'is-parent-active' => $item['expanded']])
@@ -124,7 +134,7 @@
                             </ul>
                         </li>
                     @else
-                        <li @if ($item['adminOnly']) data-role="admin" @endif>
+                        <li @if ($isAdminOnlyItem) data-role="admin" @endif>
                             <a
                                 href="{{ route($item['route']) }}"
                                 @class(['sidebar__link', 'is-active' => $active === $item['key']])

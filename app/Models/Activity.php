@@ -70,6 +70,14 @@ class Activity extends Model
         return $this->hasMany(Attendance::class);
     }
 
+    /**
+     * @return HasMany<User, $this>
+     */
+    public function scanners(): HasMany
+    {
+        return $this->hasMany(User::class, 'assigned_activity_id');
+    }
+
     public function isActive(): bool
     {
         return $this->status === ActivityStatus::Active;

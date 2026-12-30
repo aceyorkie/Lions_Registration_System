@@ -12,6 +12,8 @@ use App\Http\Requests\Portal\UpdateLegalSettingsRequest;
 use App\Http\Requests\Portal\UpdatePortalUserRequest;
 use App\Http\Requests\Portal\UpdatePricingSettingsRequest;
 use App\Http\Requests\Portal\UploadPaymentQrRequest;
+use App\Models\Activity;
+use App\Models\Attendance;
 use App\Models\PaymentBankAccount;
 use App\Models\User;
 use App\Services\EmailReminderService;
@@ -41,9 +43,23 @@ class SettingsController extends Controller
         $currentUserId = $request->user()?->id;
 
         $users = User::query()
+            ->with('assignedActivity')
             ->orderBy('id')
             ->get()
             ->map(fn (User $user): array => $this->formatUser($user, $currentUserId))
+            ->values()
+            ->all();
+
+        $activities = Activity::query()
+            ->orderBy('id')
+            ->get(['id', 'code', 'name', 'venue', 'status'])
+            ->map(fn (Activity $activity): array => [
+                'id' => $activity->id,
+                'code' => $activity->code,
+                'name' => $activity->name,
+                'venue' => $activity->venue,
+                'status' => $activity->status->value,
+            ])
             ->values()
             ->all();
 
@@ -59,6 +75,7 @@ class SettingsController extends Controller
             'settingsPayload' => [
                 'currentUserId' => $currentUserId,
                 'users' => $users,
+                'activities' => $activities,
                 'pricing' => $this->settings->pricing(),
                 'legal' => $this->settings->legal(),
                 'eventDetails' => $this->settings->eventDetails(),
@@ -80,12 +97,19 @@ class SettingsController extends Controller
     }
 
     /**
-     * Create a new Admin or Council portal user.
+     * Create a new Admin, Council, or Scanner portal user.
      */
     public function storeUser(StorePortalUserRequest $request): JsonResponse
     {
         $validated = $request->validated();
         $role = UserRole::from($validated['role']);
+
+        $scannerScope = $role === UserRole::Scanner
+            ? ($validated['scanner_scope'] ?? Attendance::TYPE_ACTIVITY)
+            : null;
+        $assignedActivityId = $role === UserRole::Scanner && $scannerScope === Attendance::TYPE_ACTIVITY
+            ? (int) $validated['assigned_activity_id']
+            : null;
 
         $user = User::query()->create([
             'name' => $validated['name'],
@@ -94,7 +118,11 @@ class SettingsController extends Controller
             'role' => $role,
             'status' => UserStatus::from($validated['status']),
             'council' => $role === UserRole::Council ? $validated['council'] : null,
+            'scanner_scope' => $scannerScope,
+            'assigned_activity_id' => $assignedActivityId,
         ]);
+
+        $user->load('assignedActivity');
 
         return response()->json([
             'message' => "User {$user->name} created.",
@@ -125,12 +153,21 @@ class SettingsController extends Controller
             }
         }
 
+        $scannerScope = $role === UserRole::Scanner
+            ? ($validated['scanner_scope'] ?? Attendance::TYPE_ACTIVITY)
+            : null;
+        $assignedActivityId = $role === UserRole::Scanner && $scannerScope === Attendance::TYPE_ACTIVITY
+            ? (int) $validated['assigned_activity_id']
+            : null;
+
         $attributes = [
             'name' => $validated['name'],
             'email' => $validated['email'],
             'role' => $role,
             'status' => $status,
             'council' => $role === UserRole::Council ? $validated['council'] : null,
+            'scanner_scope' => $scannerScope,
+            'assigned_activity_id' => $assignedActivityId,
         ];
 
         if (filled($validated['password'] ?? null)) {
@@ -141,7 +178,7 @@ class SettingsController extends Controller
 
         return response()->json([
             'message' => "User {$user->name} updated.",
-            'user' => $this->formatUser($user->refresh(), $request->user()?->id),
+            'user' => $this->formatUser($user->refresh()->load('assignedActivity'), $request->user()?->id),
         ]);
     }
 
@@ -161,7 +198,7 @@ class SettingsController extends Controller
 
         return response()->json([
             'message' => "{$user->name} is now ".ucfirst($nextStatus->value).'.',
-            'user' => $this->formatUser($user->refresh(), $request->user()?->id),
+            'user' => $this->formatUser($user->refresh()->load('assignedActivity'), $request->user()?->id),
         ]);
     }
 
@@ -367,8 +404,16 @@ class SettingsController extends Controller
             'name' => $user->name,
             'email' => $user->email,
             'role' => $user->role->value,
-            'roleLabel' => ucfirst($user->role->value),
+            'roleLabel' => $user->role->label(),
             'council' => $user->council ?? '',
+            'scannerScope' => $user->isScanner()
+                ? ($user->isMainVenueScanner() ? Attendance::TYPE_MAIN_VENUE : ($user->assigned_activity_id !== null ? Attendance::TYPE_ACTIVITY : ''))
+                : '',
+            'scannerAssignmentValue' => $user->isScanner()
+                ? ($user->isMainVenueScanner() ? Attendance::TYPE_MAIN_VENUE : ($user->assigned_activity_id !== null ? (string) $user->assigned_activity_id : ''))
+                : '',
+            'assignedActivityId' => $user->assigned_activity_id,
+            'assignedActivityName' => $user->scannerAssignmentLabel(),
             'status' => $user->status->value,
             'statusLabel' => ucfirst($user->status->value),
             'isSelf' => $currentUserId !== null && $user->id === $currentUserId,

@@ -6,11 +6,30 @@
 @php
     $steps = [
         ['title' => 'Fill in your details', 'text' => 'Provide your name, email and complete address.'],
-        ['title' => 'Choose activity & club', 'text' => 'Select the event activity and your Lions Club.'],
+        ['title' => 'Choose activities', 'text' => 'Optionally select one or more event activities to join.'],
+        ['title' => 'Select your shirt size', 'text' => 'Preview the official Male or Female shirt mockup and pick your size.'],
         ['title' => 'Pay & upload receipt', 'text' => 'Settle the fee via bank transfer or QR code and attach your proof of payment.'],
-        ['title' => 'Pending verification', 'text' => 'Organizers will manually review your receipt and confirm your registration.'],
     ];
     $payment = config('event.payment');
+    $shirtsConfig = config('event.shirts', []);
+    $shirtCategories = [
+        \App\Enums\ShirtCategory::Male->value => [
+            'value' => \App\Enums\ShirtCategory::Male->value,
+            'label' => $shirtsConfig['male']['label'] ?? 'Male Fit',
+            'shortLabel' => \App\Enums\ShirtCategory::Male->label(),
+            'fit' => $shirtsConfig['male']['fit'] ?? 'Classic straight cut',
+            'mockup' => asset($shirtsConfig['male']['mockup'] ?? 'images/shirt-mockup-male.jpg'),
+            'sizes' => \App\Enums\ShirtCategory::Male->sizeSpecs(),
+        ],
+        \App\Enums\ShirtCategory::Female->value => [
+            'value' => \App\Enums\ShirtCategory::Female->value,
+            'label' => $shirtsConfig['female']['label'] ?? 'Female Fit',
+            'shortLabel' => \App\Enums\ShirtCategory::Female->label(),
+            'fit' => $shirtsConfig['female']['fit'] ?? 'Tailored contoured cut',
+            'mockup' => asset($shirtsConfig['female']['mockup'] ?? 'images/shirt-mockup-female.jpg'),
+            'sizes' => \App\Enums\ShirtCategory::Female->sizeSpecs(),
+        ],
+    ];
     $maxUploadMb = $payment['max_upload_mb'] ?? 5;
     $activityOptions = $activities->map(fn ($activity): array => [
         'value' => (string) $activity->id,
@@ -77,7 +96,7 @@
         <div class="register__card">
             <div class="register__card-head">
                 <h3 class="register__card-title">Participant Registration</h3>
-                <p class="register__card-text">Three quick steps: your details, optional activities, then payment.</p>
+                <p class="register__card-text">Four quick steps: your details, optional activities, shirt size, then payment.</p>
             </div>
 
             {{-- Step progress indicator --}}
@@ -111,11 +130,22 @@
                     </span>
                     <span class="stepper__text">
                         <span class="stepper__kicker">Step 3</span>
+                        <span class="stepper__label">Shirt Size</span>
+                    </span>
+                </li>
+                <li class="stepper__line" data-stepper-line="3" aria-hidden="true"><span class="stepper__line-fill"></span></li>
+                <li class="stepper__item" data-stepper-item="4">
+                    <span class="stepper__dot">
+                        <span class="stepper__num">4</span>
+                        <x-icon name="check" :size="14" class="stepper__check" />
+                    </span>
+                    <span class="stepper__text">
+                        <span class="stepper__kicker">Step 4</span>
                         <span class="stepper__label">Payment</span>
                     </span>
                 </li>
             </ol>
-            <p class="sr-only" aria-live="polite" data-step-announcer>Step 1 of 3: Participant Information</p>
+            <p class="sr-only" aria-live="polite" data-step-announcer>Step 1 of 4: Participant Information</p>
 
             <form
                 class="form"
@@ -250,25 +280,13 @@
 
                 {{-- ================= STEP 2: SELECTED ACTIVITIES (OPTIONAL) ================= --}}
                 <div class="form-step" data-form-step="2" role="group" aria-labelledby="step2-title" hidden>
-                <div class="step-summary" data-step-summary>
-                    <div class="step-summary__info">
-                        <span class="step-summary__label">Registering as</span>
-                        <strong class="step-summary__name" data-step-summary-name>—</strong>
-                        <span class="step-summary__meta" data-step-summary-meta>—</span>
-                    </div>
-                    <button type="button" class="step-summary__edit" data-step-goto="1">
-                        <x-icon name="edit" :size="14" />
-                        Edit
-                    </button>
-                </div>
-
                 <fieldset class="form-section">
                     <legend class="form-section__legend" id="step2-title">
                         <span class="form-section__num">2</span>
                         Selected Activities
                         <span class="field__optional">(Optional)</span>
                     </legend>
-                    <p class="form-section__desc">Choose one or more event activities you plan to attend, or skip this step to proceed directly to payment.</p>
+                    <p class="form-section__desc">Choose one or more event activities you plan to attend, or skip this step to proceed to shirt size selection.</p>
 
                     <div class="form-section__body">
                         <div class="field" data-field="activities">
@@ -292,7 +310,7 @@
                                     @endforeach
                                 </div>
                             @else
-                                <p class="activity-checks__empty">No active activities available right now. You may skip this step and continue to payment.</p>
+                                <p class="activity-checks__empty">No active activities available right now. You may skip this step and continue to shirt size selection.</p>
                             @endif
 
                             <p id="activities-error" class="field__error" aria-live="polite"></p>
@@ -310,29 +328,146 @@
                             <span class="btn__label">Skip</span>
                         </button>
                         <x-button type="button" size="lg" variant="primary" icon="arrow-right" class="form__submit" data-step-next>
-                            Continue to Payment
+                            Continue to Shirt Size
                         </x-button>
                     </div>
                 </div>
                 </div>
 
-                {{-- ================= STEP 3: PAYMENT ================= --}}
+                {{-- ================= STEP 3: SHIRT SIZE SELECTION ================= --}}
                 <div class="form-step" data-form-step="3" role="group" aria-labelledby="step3-title" hidden>
-                <div class="step-summary" data-step-summary>
-                    <div class="step-summary__info">
-                        <span class="step-summary__label">Registering as</span>
-                        <strong class="step-summary__name" data-step-summary-name>—</strong>
-                        <span class="step-summary__meta" data-step-summary-meta>—</span>
-                    </div>
-                    <button type="button" class="step-summary__edit" data-step-goto="1">
-                        <x-icon name="edit" :size="14" />
-                        Edit
-                    </button>
-                </div>
-
-                <fieldset class="form-section" aria-describedby="payment-section-desc">
+                <fieldset class="form-section" aria-describedby="shirt-section-desc">
                     <legend class="form-section__legend" id="step3-title">
                         <span class="form-section__num">3</span>
+                        Event Shirt Selection
+                    </legend>
+                    <p id="shirt-section-desc" class="form-section__desc">
+                        Preview the official event shirt design, choose your fit category (Male or Female), then select your shirt size.
+                    </p>
+
+                    <div class="form-section__body">
+                        {{-- Shirt Fit Category & Mockups --}}
+                        <div class="field" data-field="shirt_category">
+                            <span class="field__label" id="shirt-category-label">
+                                Select Fit &amp; Preview Design
+                                <span class="field__required" aria-hidden="true">*</span>
+                                <span class="sr-only">(required)</span>
+                            </span>
+
+                            <div class="shirt-mockups" role="radiogroup" aria-labelledby="shirt-category-label">
+                                @foreach ($shirtCategories as $catKey => $cat)
+                                    <div class="shirt-card" data-shirt-card="{{ $cat['value'] }}">
+                                        <label class="shirt-card__select">
+                                            <input
+                                                type="radio"
+                                                name="shirt_category"
+                                                value="{{ $cat['value'] }}"
+                                                class="shirt-card__radio"
+                                                data-shirt-category-input
+                                                data-shirt-category-label="{{ $cat['shortLabel'] }}"
+                                                required
+                                            >
+                                            <div class="shirt-card__media">
+                                                <img
+                                                    src="{{ $cat['mockup'] }}"
+                                                    alt="{{ $cat['label'] }} Lions Club official event shirt mockup"
+                                                    class="shirt-card__img"
+                                                    width="360"
+                                                    height="240"
+                                                    loading="lazy"
+                                                >
+                                                <span class="shirt-card__check" aria-hidden="true">
+                                                    <x-icon name="check" :size="14" />
+                                                </span>
+                                            </div>
+                                            <div class="shirt-card__info">
+                                                <strong class="shirt-card__title">{{ $cat['label'] }}</strong>
+                                                <span class="shirt-card__fit">{{ $cat['fit'] }}</span>
+                                            </div>
+                                        </label>
+                                        <button
+                                            type="button"
+                                            class="shirt-card__zoom"
+                                            data-shirt-preview
+                                            data-shirt-preview-src="{{ $cat['mockup'] }}"
+                                            data-shirt-preview-title="{{ $cat['label'] }} — Official Event Shirt"
+                                            data-shirt-preview-sub="{{ $cat['fit'] }}"
+                                            aria-label="Enlarge {{ $cat['label'] }} shirt mockup"
+                                        >
+                                            <x-icon name="zoom-in" :size="13" />
+                                            Preview
+                                        </button>
+                                    </div>
+                                @endforeach
+                            </div>
+
+                            <p id="shirt_category-error" class="field__error" aria-live="polite"></p>
+                        </div>
+
+                        {{-- Category-Locked Size Selection --}}
+                        <div class="field" data-field="shirt_size">
+                            <div class="shirt-sizes-head">
+                                <span class="field__label" id="shirt-size-label">
+                                    Select Your Size
+                                    <span class="field__required" aria-hidden="true">*</span>
+                                    <span class="sr-only">(required)</span>
+                                </span>
+                                <span class="shirt-sizes-head__hint" data-shirt-size-hint>Choose Male or Female fit above first</span>
+                            </div>
+
+                            <div class="shirt-sizes-prompt" data-shirt-size-prompt>
+                                <x-icon name="info" :size="16" />
+                                <span>Select <strong>Male Fit</strong> or <strong>Female Fit</strong> above to view and pick your size.</span>
+                            </div>
+
+                            @foreach ($shirtCategories as $catKey => $cat)
+                                <div
+                                    class="shirt-sizes"
+                                    role="radiogroup"
+                                    aria-label="{{ $cat['label'] }} shirt sizes"
+                                    data-shirt-size-group="{{ $cat['value'] }}"
+                                    hidden
+                                >
+                                    @foreach ($cat['sizes'] as $spec)
+                                        <label class="shirt-size-opt">
+                                            <input
+                                                type="radio"
+                                                name="shirt_size"
+                                                value="{{ $spec['size'] }}"
+                                                class="shirt-size-opt__input"
+                                                data-shirt-size-input="{{ $cat['value'] }}"
+                                                disabled
+                                            >
+                                            <span class="shirt-size-opt__box">
+                                                <strong class="shirt-size-opt__code">{{ $spec['size'] }}</strong>
+                                                <span class="shirt-size-opt__dims">{{ $spec['chest'] }} &times; {{ $spec['length'] }}</span>
+                                            </span>
+                                        </label>
+                                    @endforeach
+                                </div>
+                            @endforeach
+
+                            <p id="shirt_size-error" class="field__error" aria-live="polite"></p>
+                        </div>
+                    </div>
+                </fieldset>
+
+                <div class="form-step__actions form-step__actions--split">
+                    <button type="button" class="btn btn--ghost btn--lg form-step__back" data-step-back>
+                        <x-icon name="arrow-left" :size="16" />
+                        <span class="btn__label">Back to Activities</span>
+                    </button>
+                    <x-button type="button" size="lg" variant="primary" icon="arrow-right" class="form__submit" data-step-next>
+                        Continue to Payment
+                    </x-button>
+                </div>
+                </div>
+
+                {{-- ================= STEP 4: PAYMENT ================= --}}
+                <div class="form-step" data-form-step="4" role="group" aria-labelledby="step4-title" hidden>
+                <fieldset class="form-section" aria-describedby="payment-section-desc">
+                    <legend class="form-section__legend" id="step4-title">
+                        <span class="form-section__num">4</span>
                         Payment Information
                     </legend>
 
@@ -521,7 +656,7 @@
                 <div class="form-step__actions form-step__actions--split">
                     <button type="button" class="btn btn--ghost btn--lg form-step__back" data-step-back>
                         <x-icon name="arrow-left" :size="16" />
-                        <span class="btn__label">Back to Activities</span>
+                        <span class="btn__label">Back to Shirt Size</span>
                     </button>
                     <x-button type="submit" size="lg" variant="accent" icon="arrow-right" class="form__submit" data-submit-button>
                         Submit Registration
@@ -561,6 +696,19 @@
                 </div>
             </dl>
 
+            <x-button variant="primary" size="md" class="success__button" data-close-dialog>Close Preview</x-button>
+        </div>
+    </x-modal>
+
+    {{-- Enlarged Shirt Mockup Modal --}}
+    <x-modal id="shirt-preview-dialog" title="Official Event Shirt Preview" class="modal--shirt">
+        <div class="qr-modal">
+            <span class="eyebrow">Event Shirt</span>
+            <h2 class="qr-modal__title" id="shirt-preview-dialog-title" data-shirt-modal-title>Official Event Shirt</h2>
+            <p class="qr-modal__sub" data-shirt-modal-sub>Official Lions Club event shirt design</p>
+            <div class="shirt-modal__frame">
+                <img src="" alt="Enlarged event shirt mockup" data-shirt-modal-img>
+            </div>
             <x-button variant="primary" size="md" class="success__button" data-close-dialog>Close Preview</x-button>
         </div>
     </x-modal>

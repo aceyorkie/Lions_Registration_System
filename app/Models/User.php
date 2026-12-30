@@ -8,11 +8,12 @@ use Database\Factories\UserFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Hidden;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
 
-#[Fillable(['name', 'email', 'password', 'role', 'status', 'council'])]
+#[Fillable(['name', 'email', 'password', 'role', 'status', 'council', 'scanner_scope', 'assigned_activity_id'])]
 #[Hidden(['password', 'remember_token'])]
 class User extends Authenticatable
 {
@@ -50,6 +51,14 @@ class User extends Authenticatable
         return $this->hasMany(TicketAllocation::class, 'council_user_id');
     }
 
+    /**
+     * @return BelongsTo<Activity, $this>
+     */
+    public function assignedActivity(): BelongsTo
+    {
+        return $this->belongsTo(Activity::class, 'assigned_activity_id');
+    }
+
     public function isAdmin(): bool
     {
         return $this->role === UserRole::Admin;
@@ -58,6 +67,46 @@ class User extends Authenticatable
     public function isCouncil(): bool
     {
         return $this->role === UserRole::Council;
+    }
+
+    public function isScanner(): bool
+    {
+        return $this->role === UserRole::Scanner;
+    }
+
+    public function isMainVenueScanner(): bool
+    {
+        return $this->isScanner() && $this->scanner_scope === Attendance::TYPE_MAIN_VENUE;
+    }
+
+    public function isActivityScanner(): bool
+    {
+        return $this->isScanner() && ! $this->isMainVenueScanner() && $this->assigned_activity_id !== null;
+    }
+
+    public function hasScannerAssignment(): bool
+    {
+        return $this->isMainVenueScanner() || $this->isActivityScanner();
+    }
+
+    public function scannerAssignmentLabel(): string
+    {
+        if (! $this->isScanner()) {
+            return '';
+        }
+
+        if ($this->isMainVenueScanner()) {
+            return 'Main Venue General Check-in';
+        }
+
+        return $this->assigned_activity_id !== null
+            ? ($this->assignedActivity?->name ?? '')
+            : '';
+    }
+
+    public function canScanAttendance(): bool
+    {
+        return $this->isAdmin() || $this->isScanner();
     }
 
     public function isActive(): bool
@@ -74,9 +123,11 @@ class User extends Authenticatable
 
     public function dashboardRoute(): string
     {
-        return $this->isAdmin()
-            ? route('portal.participants')
-            : route('portal.clubs');
+        return match ($this->role) {
+            UserRole::Admin => route('portal.participants'),
+            UserRole::Scanner => route('portal.scanner'),
+            UserRole::Council => route('portal.clubs'),
+        };
     }
 
     public function initials(): string
@@ -93,16 +144,23 @@ class User extends Authenticatable
     /**
      * Format the authenticated user payload for the existing portal UI scripts.
      *
-     * @return array{role: string, name: string, email: string, initials: string, council: ?string}
+     * @return array{role: string, name: string, email: string, initials: string, council: ?string, scannerScope: ?string, assignedActivityId: ?int, assignedActivityName: ?string}
      */
     public function toPortalSession(): array
     {
+        $assignmentLabel = $this->scannerAssignmentLabel();
+
         return [
             'role' => $this->role->value,
             'name' => $this->name,
             'email' => $this->email,
             'initials' => $this->initials(),
             'council' => $this->isCouncil() ? ($this->council ?: 'District Council A') : null,
+            'scannerScope' => $this->isScanner()
+                ? ($this->isMainVenueScanner() ? Attendance::TYPE_MAIN_VENUE : ($this->assigned_activity_id !== null ? Attendance::TYPE_ACTIVITY : null))
+                : null,
+            'assignedActivityId' => $this->isScanner() ? $this->assigned_activity_id : null,
+            'assignedActivityName' => $this->isScanner() && $assignmentLabel !== '' ? $assignmentLabel : null,
         ];
     }
 }

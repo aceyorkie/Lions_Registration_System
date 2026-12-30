@@ -32,12 +32,21 @@ class LandingPageTest extends TestCase
         $response->assertSee('data-stepper-item="1"', false)
             ->assertSee('data-stepper-item="2"', false)
             ->assertSee('data-stepper-item="3"', false)
+            ->assertSee('data-stepper-item="4"', false)
             ->assertSee('data-form-step="1"', false)
             ->assertSee('data-form-step="2"', false)
             ->assertSee('data-form-step="3"', false)
+            ->assertSee('data-form-step="4"', false)
             ->assertSee('data-step-skip', false)
             ->assertSee('Continue to Activities')
+            ->assertSee('Continue to Shirt Size')
             ->assertSee('Continue to Payment')
+            ->assertSee('shirt-mockup-male.jpg', false)
+            ->assertSee('shirt-mockup-female.jpg', false)
+            ->assertSee('name="shirt_category"', false)
+            ->assertSee('name="shirt_size"', false)
+            ->assertSee('data-shirt-size-group="male"', false)
+            ->assertSee('data-shirt-size-group="female"', false)
             ->assertSee('name="full_name"', false)
             ->assertSee('placeholder="Enter your full name"', false)
             ->assertSee('name="mobile_number"', false)
@@ -100,21 +109,59 @@ class LandingPageTest extends TestCase
             ->assertSee('Pending Verification');
     }
 
-    public function test_activities_section_shows_four_cards_initially_and_renders_see_more_when_more_exist(): void
+    public function test_activities_section_renders_left_and_right_arrow_navigation_instead_of_see_more(): void
     {
         Activity::factory()->count(4)->create();
 
         $this->get(route('home'))
             ->assertOk()
             ->assertDontSee('See More')
-            ->assertDontSee('data-activity-extra', false);
+            ->assertDontSee('data-activities-toggle', false)
+            ->assertSee('activities__carousel', false)
+            ->assertSee('data-activities-prev', false)
+            ->assertSee('data-activities-next', false)
+            ->assertSee('activities__nav-btn--prev is-tablet-down', false);
 
         Activity::factory()->count(2)->create();
 
         $this->get(route('home'))
             ->assertOk()
-            ->assertSee('See More')
-            ->assertSee('data-activities-toggle', false)
-            ->assertSee('data-activity-extra="true"', false);
+            ->assertDontSee('See More')
+            ->assertSee('data-activities-prev', false)
+            ->assertSee('data-activities-next', false)
+            ->assertDontSee('is-tablet-down', false)
+            ->assertSee('01&ndash;04 / 06', false);
+    }
+
+    public function test_activity_cards_render_minimalist_numbered_layout_without_icons(): void
+    {
+        Activity::factory()->create([
+            'name' => 'Pickleball Tournament',
+            'venue' => 'Court B – Covered Gym',
+            'schedule' => '2026-12-12 · 08:00 AM – 12:00 PM',
+            'availability' => 'Limited Slots',
+            'description' => 'Friendly mixed doubles charity tournament.',
+        ]);
+
+        Activity::factory()->create([
+            'name' => 'Badminton',
+            'venue' => 'Sports Hall',
+            'schedule' => null,
+            'starts_at' => null,
+            'availability' => 'Open',
+            'description' => 'Singles and doubles open matches.',
+        ]);
+
+        $this->get(route('home'))
+            ->assertOk()
+            ->assertSee('class="activity-card__number">01</span>', false)
+            ->assertSee('class="activity-card__number">02</span>', false)
+            ->assertSee('Court B – Covered Gym')
+            ->assertSee('2026-12-12 · 08:00 AM – 12:00 PM')
+            ->assertSee('Limited slots')
+            ->assertSee('Select &amp; Register', false)
+            ->assertSee('aria-label="Register for Pickleball Tournament"', false)
+            ->assertDontSee('activity-card__icon', false)
+            ->assertDontSee('activity-card__badge', false);
     }
 }

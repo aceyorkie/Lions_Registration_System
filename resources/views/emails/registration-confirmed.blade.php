@@ -19,6 +19,7 @@
     $address = data_get($participant ?? [], 'address');
     $activity = data_get($participant ?? [], 'activity', 'Activity A');
     $club = data_get($participant ?? [], 'club', 'Club A');
+    $shirtSize = data_get($participant ?? [], 'shirt_size');
     $reference = data_get($participant ?? [], 'reference', 'LC-2026-001');
     $qrToken = data_get($participant ?? [], 'qr_token', 'LCQR-0000-0000-0000');
 
@@ -106,6 +107,12 @@
                                                 <td style="padding:6px 0;border-top:1px dashed #e6ecf5;color:#6e7894;">Club</td>
                                                 <td align="right" style="padding:6px 0;border-top:1px dashed #e6ecf5;color:#0f1b3d;font-weight:700;">{{ $club }}</td>
                                             </tr>
+                                            @if (filled($shirtSize) && $shirtSize !== 'Not specified')
+                                                <tr>
+                                                    <td style="padding:6px 0;border-top:1px dashed #e6ecf5;color:#6e7894;">Shirt Size</td>
+                                                    <td align="right" style="padding:6px 0;border-top:1px dashed #e6ecf5;color:#0f1b3d;font-weight:700;">{{ $shirtSize }}</td>
+                                                </tr>
+                                            @endif
                                             <tr>
                                                 <td style="padding:6px 0;border-top:1px dashed #e6ecf5;color:#6e7894;">Reference Number</td>
                                                 <td align="right" style="padding:6px 0;border-top:1px dashed #e6ecf5;color:#00338d;font-weight:800;font-family:monospace;">{{ $reference }}</td>

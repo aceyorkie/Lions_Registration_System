@@ -46,8 +46,11 @@ $registerPortalRoutes = static function (): void {
     Route::middleware(['auth', 'active'])->group(function (): void {
         Route::post('/logout', [AuthenticatedSessionController::class, 'destroy'])->name('logout');
 
-        Route::middleware('role:admin,council')->group(function (): void {
+        Route::middleware('role:admin,council,scanner')->group(function (): void {
             Route::get('/', fn (Request $request) => redirect()->to($request->user()->dashboardRoute()))->name('dashboard');
+        });
+
+        Route::middleware('role:admin,council')->group(function (): void {
             Route::get('/notifications', [NotificationController::class, 'index'])->name('notifications.index');
             Route::patch('/notifications/{notification}/read', [NotificationController::class, 'markRead'])->name('notifications.read');
             Route::post('/notifications/mark-all-read', [NotificationController::class, 'markAllRead'])->name('notifications.mark-all-read');
@@ -59,15 +62,18 @@ $registerPortalRoutes = static function (): void {
             Route::get('/tickets/council-allocations/{allocation}/proof', [TicketController::class, 'allocationProof'])->name('tickets.allocations.proof');
         });
 
+        Route::middleware('role:admin,scanner')->group(function (): void {
+            Route::get('/scanner', [AttendanceScannerController::class, 'index'])->name('scanner');
+            Route::post('/scanner/verify', [AttendanceScannerController::class, 'verify'])->name('scanner.verify');
+            Route::post('/scanner/check-in', [AttendanceScannerController::class, 'checkIn'])->name('scanner.check-in');
+        });
+
         Route::middleware('role:admin')->group(function (): void {
+            Route::get('/scanner/main-venue', [AttendanceScannerController::class, 'mainVenue'])->name('scanner.main-venue');
             Route::post('/clubs', [ClubController::class, 'store'])->name('clubs.store');
             Route::post('/tickets/council-allocations', [TicketController::class, 'storeAllocation'])->name('tickets.allocations.store');
             Route::post('/tickets/council-allocations/{allocation}/approve', [TicketController::class, 'approveAllocationPayment'])->name('tickets.allocations.approve');
             Route::post('/tickets/council-allocations/{allocation}/reject', [TicketController::class, 'rejectAllocationPayment'])->name('tickets.allocations.reject');
-            Route::get('/scanner', [AttendanceScannerController::class, 'index'])->name('scanner');
-            Route::get('/scanner/main-venue', [AttendanceScannerController::class, 'mainVenue'])->name('scanner.main-venue');
-            Route::post('/scanner/verify', [AttendanceScannerController::class, 'verify'])->name('scanner.verify');
-            Route::post('/scanner/check-in', [AttendanceScannerController::class, 'checkIn'])->name('scanner.check-in');
             Route::get('/participants', [ParticipantController::class, 'index'])->name('participants');
             Route::get('/participants/verification', [ParticipantController::class, 'verification'])->name('participants.verification');
             Route::patch('/participants/{participant}/payment-status', [ParticipantController::class, 'updatePaymentStatus'])->name('participants.payment-status');
