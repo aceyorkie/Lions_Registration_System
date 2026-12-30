@@ -20,6 +20,9 @@ class LandingPageTest extends TestCase
             ->assertSee('Register Now')
             ->assertSee('id="about"', false)
             ->assertSee('id="highlights"', false)
+            ->assertSee('id="raffle"', false)
+            ->assertSee('raffle-prizes.jpg', false)
+            ->assertSee('Buy your ticket now', false)
             ->assertSee('id="activities"', false)
             ->assertSee('id="register"', false)
             ->assertSee('Submit Registration');

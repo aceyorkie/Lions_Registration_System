@@ -92,6 +92,9 @@
             markReveal('.about__visual', 'right', 80);
             markReveal('.about__list li', 'up', 75);
             markReveal('.highlight-card', 'up', 90);
+            markReveal('.raffle__stage', 'left', 0);
+            markReveal('.raffle__panel', 'right', 80);
+            markReveal('.raffle__stat', 'up', 70);
             markReveal('.activities__grid', 'up', 0);
             markReveal('.register__intro, .reg-card', 'up', 90);
             markReveal('.footer__grid > *', 'up', 70);

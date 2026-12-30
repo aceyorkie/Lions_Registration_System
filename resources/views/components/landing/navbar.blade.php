@@ -2,6 +2,7 @@
     $links = [
         ['href' => '#about', 'label' => 'About'],
         ['href' => '#highlights', 'label' => 'Highlights'],
+        ['href' => '#raffle', 'label' => 'Raffle'],
         ['href' => '#activities', 'label' => 'Activities'],
         ['href' => '#register', 'label' => 'Register'],
     ];
